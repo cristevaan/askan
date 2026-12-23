@@ -191,7 +191,11 @@
                                             {{ $ticket->subject }}
                                         </a>
                                         <div class="mt-0.5 text-xs text-slate-500">
-                                            {{ $ticket->user->name }} &middot; {{ $ticket->user->email }}
+                                            {{ $ticket->user->name }}
+                                            @if ($ticket->user->is_suspended)
+                                                <span class="ml-1 inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20">Suspended</span>
+                                            @endif
+                                            &middot; {{ $ticket->user->email }}
                                         </div>
                                     </td>
                                     <td class="px-6 py-4 text-slate-600 whitespace-nowrap">
@@ -235,7 +239,13 @@
                                     </div>
                                 </div>
                                 <div class="text-sm font-medium text-slate-900">{{ $ticket->subject }}</div>
-                                <div class="text-xs text-slate-500">{{ $ticket->user->name }} &middot; {{ $ticket->user->email }}</div>
+                                <div class="text-xs text-slate-500">
+                                    {{ $ticket->user->name }}
+                                    @if ($ticket->user->is_suspended)
+                                        <span class="ml-1 inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20">Suspended</span>
+                                    @endif
+                                    &middot; {{ $ticket->user->email }}
+                                </div>
                                 <div class="flex items-center justify-between gap-2 text-xs text-slate-500">
                                     <span>{{ $ticket->category->name }}</span>
                                     @php

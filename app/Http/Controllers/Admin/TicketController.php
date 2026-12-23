@@ -23,7 +23,7 @@ class TicketController extends Controller
 
     public function show(Ticket $ticket): View
     {
-        $ticket->load(['user', 'category', 'messages.user']);
+        $ticket->load(['user', 'category', 'messages.user', 'internalNotes.admin']);
 
         $renderedMessages = $ticket->messages->map(fn ($message) => [
             'message' => $message,
@@ -96,5 +96,23 @@ class TicketController extends Controller
         return redirect()
             ->route('admin.tickets.show', $ticket)
             ->with('status', "Perubahan triase Ticket {$ticket->ticket_code} berhasil disimpan.");
+    }
+
+    public function destroy(Request $request, Ticket $ticket): RedirectResponse
+    {
+        $this->ticketService->archiveAsSpam($ticket, $request->user());
+
+        return redirect()
+            ->route('admin.dashboard')
+            ->with('status', "Ticket {$ticket->ticket_code} telah diarsipkan sebagai spam.");
+    }
+
+    public function restore(Request $request, Ticket $ticket): RedirectResponse
+    {
+        $ticket = $this->ticketService->restoreFromSpam($ticket, $request->user());
+
+        return redirect()
+            ->route('admin.tickets.show', $ticket)
+            ->with('status', "Ticket {$ticket->ticket_code} berhasil dipulihkan dari spam.");
     }
 }

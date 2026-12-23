@@ -279,6 +279,30 @@ class TicketService
         });
     }
 
+    public function archiveAsSpam(Ticket $ticket, User $admin): void
+    {
+        if (! $admin->isAdmin()) {
+            throw new AuthorizationException('Hanya Admin yang dapat mengarsipkan Ticket sebagai spam.');
+        }
+
+        if (! $ticket->trashed()) {
+            $ticket->delete();
+        }
+    }
+
+    public function restoreFromSpam(Ticket $ticket, User $admin): Ticket
+    {
+        if (! $admin->isAdmin()) {
+            throw new AuthorizationException('Hanya Admin yang dapat memulihkan Ticket dari spam.');
+        }
+
+        if ($ticket->trashed()) {
+            $ticket->restore();
+        }
+
+        return $ticket;
+    }
+
     /**
      * @return array<string, mixed>
      */

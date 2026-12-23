@@ -62,6 +62,11 @@ class Ticket extends Model
         return $this->hasMany(TicketMessage::class)->orderBy('created_at')->orderBy('id');
     }
 
+    public function internalNotes(): HasMany
+    {
+        return $this->hasMany(TicketInternalNote::class)->orderBy('created_at')->orderBy('id');
+    }
+
     /**
      * @param  Builder<Ticket>  $query
      * @return Builder<Ticket>

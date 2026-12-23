@@ -542,7 +542,8 @@ class AdminTicketTest extends TestCase
             ->assertOk()
             ->assertSee('Ditutup oleh Admin', false)
             ->assertSee('WIB', false)
-            ->assertDontSee('name="body"', false)
+            ->assertDontSee('id="body"', false)
+            ->assertDontSee('Kirim Balasan Admin', false)
             ->assertDontSee('Simpan Triase', false);
 
         // Closed Ticket rejects Admin replies and status changes.

@@ -25,7 +25,8 @@ class DashboardController extends Controller
                 ->count(),
         ];
 
-        $tab = $request->query('tab') === 'closed' ? 'closed' : 'active';
+        $tabParam = $request->query('tab');
+        $tab = in_array($tabParam, ['closed', 'spam'], true) ? $tabParam : 'active';
         $search = trim((string) $request->query('q', ''));
         $statusFilter = $request->query('status');
         $categoryFilter = $request->query('category_id');
@@ -49,17 +50,24 @@ class DashboardController extends Controller
         $tickets = Ticket::query()
             ->with(['user', 'category'])
             ->when(
-                $tab === 'closed',
+                $tab === 'spam',
                 fn ($query) => $query
-                    ->where('status', TicketStatus::Closed)
-                    ->orderByDesc('closed_at')
+                    ->onlyTrashed()
+                    ->orderByDesc('deleted_at')
                     ->orderByDesc('id'),
-                fn ($query) => $query
-                    ->whereIn('status', TicketStatus::activeValues())
-                    ->when($selectedStatus !== '', fn ($sub) => $sub->where('status', $selectedStatus))
-                    ->orderByRaw("CASE tickets.internal_priority WHEN 'high' THEN 3 WHEN 'normal' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC")
-                    ->orderBy('last_message_at')
-                    ->orderBy('id'),
+                fn ($query) => $query->when(
+                    $tab === 'closed',
+                    fn ($sub) => $sub
+                        ->where('status', TicketStatus::Closed)
+                        ->orderByDesc('closed_at')
+                        ->orderByDesc('id'),
+                    fn ($sub) => $sub
+                        ->whereIn('status', TicketStatus::activeValues())
+                        ->when($selectedStatus !== '', fn ($statusQuery) => $statusQuery->where('status', $selectedStatus))
+                        ->orderByRaw("CASE tickets.internal_priority WHEN 'high' THEN 3 WHEN 'normal' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC")
+                        ->orderBy('last_message_at')
+                        ->orderBy('id'),
+                ),
             )
             ->when($selectedCategoryId !== null, fn ($query) => $query->where('category_id', $selectedCategoryId))
             ->when($selectedPriority !== '', fn ($query) => $query->where('internal_priority', $selectedPriority))

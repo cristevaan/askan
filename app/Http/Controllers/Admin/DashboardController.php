@@ -21,7 +21,9 @@ class DashboardController extends Controller
             'waiting_for_customer' => Ticket::query()->where('status', TicketStatus::WaitingForCustomer)->count(),
             'needs_response' => Ticket::query()
                 ->whereIn('status', [TicketStatus::Open, TicketStatus::InProgress])
-                ->where('last_message_by_role', UserRole::Customer)
+                ->where(fn ($query) => $query
+                    ->where('last_message_by_role', UserRole::Customer)
+                    ->orWhereNull('last_message_by_role'))
                 ->count(),
         ];
 

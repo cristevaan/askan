@@ -21,16 +21,10 @@
                 </div>
             </div>
 
-            <dl class="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-slate-200 pt-4 text-sm">
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-slate-200 pt-4 text-sm">
                 <div>
                     <dt class="text-xs font-medium text-slate-500">Category</dt>
                     <dd class="mt-1 font-medium text-slate-900">{{ $ticket->category->name }}</dd>
-                </div>
-                <div>
-                    <dt class="text-xs font-medium text-slate-500">Service Tier</dt>
-                    <dd class="mt-1 font-medium text-slate-900">
-                        {{ $ticket->service_tier === \App\Enums\ServiceTier::Priority ? 'Priority / Fast-Track' : 'Standard' }}
-                    </dd>
                 </div>
                 <div>
                     <dt class="text-xs font-medium text-slate-500">Dibuat (WIB)</dt>

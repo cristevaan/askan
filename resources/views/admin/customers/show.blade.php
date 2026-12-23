@@ -102,22 +102,14 @@
                             @foreach ($tickets as $ticket)
                                 <tr class="hover:bg-slate-50">
                                     <td class="px-6 py-4 font-mono text-xs font-semibold whitespace-nowrap">
-                                        @if ($ticket->trashed())
-                                            <span class="text-slate-500">{{ $ticket->ticket_code }}</span>
-                                        @else
-                                            <a href="{{ route('admin.tickets.show', $ticket) }}" class="text-indigo-700 hover:underline">
-                                                {{ $ticket->ticket_code }}
-                                            </a>
-                                        @endif
+                                        <a href="{{ route('admin.tickets.show', $ticket) }}" class="{{ $ticket->trashed() ? 'text-slate-500' : 'text-indigo-700' }} hover:underline">
+                                            {{ $ticket->ticket_code }}
+                                        </a>
                                     </td>
                                     <td class="px-6 py-4">
-                                        @if ($ticket->trashed())
-                                            <span class="font-medium text-slate-600">{{ $ticket->subject }}</span>
-                                        @else
-                                            <a href="{{ route('admin.tickets.show', $ticket) }}" class="font-medium text-slate-900 hover:text-indigo-700">
-                                                {{ $ticket->subject }}
-                                            </a>
-                                        @endif
+                                        <a href="{{ route('admin.tickets.show', $ticket) }}" class="font-medium {{ $ticket->trashed() ? 'text-slate-600 hover:text-slate-900' : 'text-slate-900 hover:text-indigo-700' }}">
+                                            {{ $ticket->subject }}
+                                        </a>
                                     </td>
                                     <td class="px-6 py-4 text-slate-600 whitespace-nowrap">{{ $ticket->category->name }}</td>
                                     <td class="px-6 py-4 whitespace-nowrap">
@@ -144,11 +136,7 @@
                         <li class="p-4 space-y-1.5">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="font-mono text-xs font-semibold {{ $ticket->trashed() ? 'text-slate-500' : 'text-indigo-700' }}">
-                                    @if ($ticket->trashed())
-                                        {{ $ticket->ticket_code }}
-                                    @else
-                                        <a href="{{ route('admin.tickets.show', $ticket) }}" class="hover:underline">{{ $ticket->ticket_code }}</a>
-                                    @endif
+                                    <a href="{{ route('admin.tickets.show', $ticket) }}" class="hover:underline">{{ $ticket->ticket_code }}</a>
                                 </span>
                                 <div class="flex items-center gap-1.5">
                                     <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset {{ $ticket->status->badgeClasses() }}">
@@ -159,7 +147,7 @@
                                     @endif
                                 </div>
                             </div>
-                            <div class="text-sm font-medium {{ $ticket->trashed() ? 'text-slate-600' : 'text-slate-900' }}">{{ $ticket->subject }}</div>
+                            <a href="{{ route('admin.tickets.show', $ticket) }}" class="block text-sm font-medium {{ $ticket->trashed() ? 'text-slate-600 hover:text-slate-900' : 'text-slate-900 hover:text-indigo-700' }}">{{ $ticket->subject }}</a>
                             <div class="flex items-center justify-between text-xs text-slate-500">
                                 <span>{{ $ticket->category->name }}</span>
                                 <span>{{ $ticket->created_at->format('d M Y, H:i \W\I\B') }}</span>

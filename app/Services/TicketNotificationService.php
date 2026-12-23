@@ -18,14 +18,18 @@ class TicketNotificationService
 
     public function canNotifyAdminReply(Ticket $ticket, CarbonInterface $now): bool
     {
-        return $ticket->admin_reply_notified_at === null
-            || $ticket->admin_reply_notified_at->lte($now->copy()->subMinutes(self::REPLY_COOLDOWN_MINUTES));
+        return $this->isReplyCooldownElapsed($ticket->admin_reply_notified_at, $now);
     }
 
     public function canNotifyCustomerReply(Ticket $ticket, CarbonInterface $now): bool
     {
-        return $ticket->customer_reply_notified_at === null
-            || $ticket->customer_reply_notified_at->lte($now->copy()->subMinutes(self::REPLY_COOLDOWN_MINUTES));
+        return $this->isReplyCooldownElapsed($ticket->customer_reply_notified_at, $now);
+    }
+
+    private function isReplyCooldownElapsed(?CarbonInterface $notifiedAt, CarbonInterface $now): bool
+    {
+        return $notifiedAt === null
+            || $notifiedAt->lte($now->copy()->subMinutes(self::REPLY_COOLDOWN_MINUTES));
     }
 
     public function notifyAdminTicketCreated(Ticket $ticket): void

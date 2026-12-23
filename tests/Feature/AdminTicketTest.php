@@ -57,6 +57,11 @@ class AdminTicketTest extends TestCase
             'category_id' => $category->id,
             'last_message_by_role' => UserRole::Customer,
         ]);
+        // Open + null last_message_by_role => counts in Open & Needs Response (FR-ADM-01)
+        Ticket::factory()->status(TicketStatus::Open)->create([
+            'category_id' => $category->id,
+            'last_message_by_role' => null,
+        ]);
         // Open + admin last => counts in Open only
         Ticket::factory()->status(TicketStatus::Open)->create([
             'category_id' => $category->id,
@@ -102,15 +107,16 @@ class AdminTicketTest extends TestCase
 
         $response->assertOk()
             ->assertViewHas('metrics', [
-                'open' => 3,
+                'open' => 4,
                 'in_progress' => 3,
                 'waiting_for_customer' => 1,
-                'needs_response' => 3,
+                'needs_response' => 4,
             ])
             ->assertSee('Open')
             ->assertSee('In Progress')
             ->assertSee('Waiting for Customer')
-            ->assertSee('Needs Response');
+            ->assertSee('Needs Response')
+            ->assertSee('Semua Internal Priority');
     }
 
     public function test_default_queue_orders_active_tickets_by_priority_then_fifo_and_separates_closed_tab(): void
@@ -485,12 +491,13 @@ class AdminTicketTest extends TestCase
         $this->assertSame(InternalPriority::High, $ticket->internal_priority);
         $this->assertSame($bugCategory->id, $ticket->category_id);
 
-        // Customer still never sees internal_priority anywhere.
+        // Customer still never sees internal_priority or premature Service Tier anywhere.
         $this->actingAs($customer)
             ->get(route('tickets.show', $ticket))
             ->assertOk()
             ->assertDontSee('internal_priority', false)
-            ->assertDontSee('Priority: High', false);
+            ->assertDontSee('Priority: High', false)
+            ->assertDontSee('Service Tier', false);
 
         // Reject reassigning to an inactive category.
         $this->actingAs($admin)
@@ -536,17 +543,18 @@ class AdminTicketTest extends TestCase
         $this->assertSame(ClosedByType::Admin, $ticket->closed_by_type);
         $this->assertEquals($closedAt->timestamp, $ticket->closed_at?->timestamp);
 
-        // Closed view is read-only and shows who closed it.
+        // Closed view is read-only and shows who closed it and canonical glossary label.
         $this->actingAs($admin)
             ->get(route('admin.tickets.show', $ticket))
             ->assertOk()
+            ->assertSee('Internal Priority: High', false)
             ->assertSee('Ditutup oleh Admin', false)
             ->assertSee('WIB', false)
             ->assertDontSee('id="body"', false)
             ->assertDontSee('Kirim Balasan Admin', false)
             ->assertDontSee('Simpan Triase', false);
 
-        // Closed Ticket rejects Admin replies and status changes.
+        // Closed Ticket rejects Admin replies and ALL triage mutations (status, internal_priority, category_id).
         $this->actingAs($admin)
             ->from(route('admin.tickets.show', $ticket))
             ->post(route('admin.tickets.messages.store', $ticket), [
@@ -563,7 +571,26 @@ class AdminTicketTest extends TestCase
             ->assertRedirect(route('admin.tickets.show', $ticket))
             ->assertSessionHasErrors('status');
 
-        $this->assertSame(TicketStatus::Closed, $ticket->refresh()->status);
+        $this->actingAs($admin)
+            ->from(route('admin.tickets.show', $ticket))
+            ->patch(route('admin.tickets.update', $ticket), [
+                'internal_priority' => InternalPriority::Low->value,
+            ])
+            ->assertRedirect(route('admin.tickets.show', $ticket))
+            ->assertSessionHasErrors('status');
+
+        $this->actingAs($admin)
+            ->from(route('admin.tickets.show', $ticket))
+            ->patch(route('admin.tickets.update', $ticket), [
+                'category_id' => $generalCategory->id,
+            ])
+            ->assertRedirect(route('admin.tickets.show', $ticket))
+            ->assertSessionHasErrors('status');
+
+        $ticket->refresh();
+        $this->assertSame(TicketStatus::Closed, $ticket->status);
+        $this->assertSame(InternalPriority::High, $ticket->internal_priority);
+        $this->assertSame($bugCategory->id, $ticket->category_id);
         $this->assertDatabaseCount('ticket_messages', 0);
     }
 }

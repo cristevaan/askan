@@ -42,7 +42,12 @@
             <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 border-t border-slate-200 pt-4 text-sm">
                 <div>
                     <dt class="text-xs font-medium text-slate-500">Customer</dt>
-                    <dd class="mt-1 font-medium text-slate-900">{{ $ticket->user->name }}</dd>
+                    <dd class="mt-1 font-medium text-slate-900">
+                        <a href="{{ route('admin.customers.show', $ticket->user) }}" class="hover:text-indigo-700 hover:underline">{{ $ticket->user->name }}</a>
+                        @if ($ticket->user->is_suspended)
+                            <span class="ml-1 inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20">Suspended</span>
+                        @endif
+                    </dd>
                     <dd class="text-xs text-slate-500">{{ $ticket->user->email }}</dd>
                 </div>
                 <div>

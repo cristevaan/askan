@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Category;
+use App\Models\Ticket;
+use App\Services\MarkdownRenderer;
+use App\Services\TicketService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\View\View;
+
+class TicketController extends Controller
+{
+    public function __construct(
+        private readonly TicketService $ticketService,
+        private readonly MarkdownRenderer $markdown,
+    ) {}
+
+    public function index(Request $request): View
+    {
+        $customer = $request->user();
+        $activeCount = $this->ticketService->activeTicketCount($customer);
+        $quota = $customer->active_ticket_quota;
+        $hasActiveCategories = Category::query()->active()->exists();
+
+        $tickets = Ticket::query()
+            ->where('user_id', $customer->id)
+            ->with('category')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->paginate(10);
+
+        return view('tickets.index', [
+            'tickets' => $tickets,
+            'activeCount' => $activeCount,
+            'quota' => $quota,
+            'isVerified' => $customer->hasVerifiedEmail(),
+            'isQuotaFull' => $activeCount >= $quota,
+            'hasActiveCategories' => $hasActiveCategories,
+        ]);
+    }
+
+    public function create(Request $request): View
+    {
+        $customer = $request->user();
+        $activeCount = $this->ticketService->activeTicketCount($customer);
+        $quota = $customer->active_ticket_quota;
+        $categories = Category::query()
+            ->active()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        return view('tickets.create', [
+            'categories' => $categories,
+            'activeCount' => $activeCount,
+            'quota' => $quota,
+            'isVerified' => $customer->hasVerifiedEmail(),
+            'isQuotaFull' => $activeCount >= $quota,
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'category_id' => ['required', 'integer'],
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:10000'],
+        ], [
+            'category_id.required' => 'Kategori wajib dipilih.',
+            'category_id.integer' => 'Kategori tidak valid.',
+            'subject.required' => 'Subjek Ticket wajib diisi.',
+            'subject.max' => 'Subjek Ticket maksimal 255 karakter.',
+            'body.required' => 'Deskripsi awal wajib diisi.',
+            'body.max' => 'Deskripsi awal maksimal 10.000 karakter.',
+        ]);
+
+        $ticket = $this->ticketService->createTicket(
+            customer: $request->user(),
+            categoryId: (int) $validated['category_id'],
+            subject: $validated['subject'],
+            openingBody: $validated['body'],
+        );
+
+        return redirect()
+            ->route('tickets.show', $ticket)
+            ->with('status', "Ticket {$ticket->ticket_code} berhasil dibuat.");
+    }
+
+    public function show(Ticket $ticket): View
+    {
+        Gate::authorize('view', $ticket);
+
+        $ticket->load(['category', 'messages.user']);
+
+        $renderedMessages = $ticket->messages->map(fn ($message) => [
+            'message' => $message,
+            'html' => $this->markdown->render($message->body),
+        ]);
+
+        return view('tickets.show', [
+            'ticket' => $ticket,
+            'renderedMessages' => $renderedMessages,
+        ]);
+    }
+}

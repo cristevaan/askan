@@ -187,9 +187,16 @@
                                         </a>
                                     </td>
                                     <td class="px-6 py-4">
-                                        <a href="{{ route('admin.tickets.show', $ticket) }}" class="font-medium text-slate-900 hover:text-indigo-700">
-                                            {{ $ticket->subject }}
-                                        </a>
+                                        <div class="flex items-center gap-2">
+                                            <a href="{{ route('admin.tickets.show', $ticket) }}" class="font-medium text-slate-900 hover:text-indigo-700">
+                                                {{ $ticket->subject }}
+                                            </a>
+                                            @if ($ticket->isUnreadForAdmin())
+                                                <span class="inline-flex shrink-0 items-center rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                                    Belum Dibaca
+                                                </span>
+                                            @endif
+                                        </div>
                                         <div class="mt-0.5 text-xs text-slate-500">
                                             {{ $ticket->user->name }} &middot; {{ $ticket->user->email }}
                                         </div>
@@ -224,7 +231,14 @@
                         <li class="p-4">
                             <a href="{{ route('admin.tickets.show', $ticket) }}" class="block space-y-2">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-mono text-xs font-semibold text-indigo-700">{{ $ticket->ticket_code }}</span>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-mono text-xs font-semibold text-indigo-700">{{ $ticket->ticket_code }}</span>
+                                        @if ($ticket->isUnreadForAdmin())
+                                            <span class="inline-flex shrink-0 items-center rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                                Belum Dibaca
+                                            </span>
+                                        @endif
+                                    </div>
                                     <div class="flex items-center gap-1.5">
                                         <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset {{ $ticket->internal_priority->badgeClasses() }}">
                                             {{ $ticket->internal_priority->label() }}

@@ -19,6 +19,12 @@ use Illuminate\Validation\ValidationException;
 
 class TicketService
 {
+    public function __construct(
+        private ?TicketNotificationService $notifications = null,
+    ) {
+        $this->notifications ??= app(TicketNotificationService::class);
+    }
+
     public function activeTicketCount(User $customer): int
     {
         return Ticket::query()
@@ -35,7 +41,7 @@ class TicketService
             ]);
         }
 
-        return DB::transaction(function () use ($customer, $categoryId, $subject, $openingBody): Ticket {
+        $ticket = DB::transaction(function () use ($customer, $categoryId, $subject, $openingBody): Ticket {
             // Serialize concurrent creation checks per Customer on PostgreSQL/MySQL (no-op on SQLite).
             $lockedCustomer = User::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
 
@@ -80,8 +86,12 @@ class TicketService
                 'body' => $openingBody,
             ]);
 
-            return $ticket->load(['category', 'messages']);
+            return $ticket->load(['category', 'user', 'messages']);
         });
+
+        $this->notifications->notifyAdminTicketCreated($ticket);
+
+        return $ticket;
     }
 
     public function postCustomerReply(Ticket $ticket, User $customer, string $body): TicketMessage
@@ -95,7 +105,10 @@ class TicketService
             ]);
         }
 
-        return DB::transaction(function () use ($ticket, $customer, $trimmedBody): TicketMessage {
+        $shouldNotifyAdmin = false;
+        $updatedTicket = null;
+
+        $message = DB::transaction(function () use ($ticket, $customer, $trimmedBody, &$shouldNotifyAdmin, &$updatedTicket): TicketMessage {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -112,6 +125,11 @@ class TicketService
                 'customer_last_read_at' => $now,
             ];
 
+            if ($this->notifications->canNotifyAdminReply($lockedTicket, $now)) {
+                $updates['admin_reply_notified_at'] = $now;
+                $shouldNotifyAdmin = true;
+            }
+
             if ($lockedTicket->status === TicketStatus::WaitingForCustomer) {
                 $updates['status'] = TicketStatus::InProgress;
             } elseif ($lockedTicket->status === TicketStatus::Resolved) {
@@ -126,16 +144,23 @@ class TicketService
             ]);
 
             $lockedTicket->forceFill($updates)->save();
+            $updatedTicket = $lockedTicket;
 
             return $message;
         });
+
+        if ($shouldNotifyAdmin && $updatedTicket !== null) {
+            $this->notifications->notifyAdminCustomerReplied($updatedTicket);
+        }
+
+        return $message;
     }
 
     public function closeByCustomer(Ticket $ticket, User $customer): Ticket
     {
         Gate::forUser($customer)->authorize('close', $ticket);
 
-        return DB::transaction(function () use ($ticket): Ticket {
+        $closedTicket = DB::transaction(function () use ($ticket): Ticket {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -152,22 +177,55 @@ class TicketService
 
             return $lockedTicket;
         });
+
+        $this->notifications->notifyCustomerStatusChanged($closedTicket);
+
+        return $closedTicket;
     }
 
     public function autoCloseResolvedTickets(): int
     {
         $now = now();
 
-        return Ticket::query()
-            ->where('status', TicketStatus::Resolved)
-            ->whereNotNull('resolved_at')
-            ->where('resolved_at', '<=', $now->copy()->subHours(168))
-            ->update([
-                'status' => TicketStatus::Closed->value,
-                'closed_by_type' => ClosedByType::System->value,
-                'closed_at' => $now,
-                'updated_at' => $now,
-            ]);
+        $closedTickets = DB::transaction(function () use ($now) {
+            $tickets = Ticket::query()
+                ->with('user')
+                ->where('status', TicketStatus::Resolved)
+                ->whereNotNull('resolved_at')
+                ->where('resolved_at', '<=', $now->copy()->subHours(168))
+                ->lockForUpdate()
+                ->get();
+
+            if ($tickets->isEmpty()) {
+                return collect();
+            }
+
+            Ticket::query()
+                ->whereIn('id', $tickets->pluck('id'))
+                ->update([
+                    'status' => TicketStatus::Closed->value,
+                    'closed_by_type' => ClosedByType::System->value,
+                    'closed_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
+            foreach ($tickets as $ticket) {
+                $ticket->forceFill([
+                    'status' => TicketStatus::Closed,
+                    'closed_by_type' => ClosedByType::System,
+                    'closed_at' => $now,
+                    'updated_at' => $now,
+                ])->syncOriginal();
+            }
+
+            return $tickets;
+        });
+
+        foreach ($closedTickets as $ticket) {
+            $this->notifications->notifyCustomerStatusChanged($ticket);
+        }
+
+        return $closedTickets->count();
     }
 
     public function postAdminReply(
@@ -187,7 +245,11 @@ class TicketService
             ]);
         }
 
-        return DB::transaction(function () use ($ticket, $admin, $trimmedBody, $targetStatus): TicketMessage {
+        $shouldNotifyCustomerReply = false;
+        $shouldNotifyStatusChanged = false;
+        $updatedTicket = null;
+
+        $message = DB::transaction(function () use ($ticket, $admin, $trimmedBody, $targetStatus, &$shouldNotifyCustomerReply, &$shouldNotifyStatusChanged, &$updatedTicket): TicketMessage {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -197,10 +259,11 @@ class TicketService
             }
 
             $now = now();
+            $previousStatus = $lockedTicket->status;
             $nextStatus = $targetStatus ?? (
-                $lockedTicket->status === TicketStatus::Open
+                $previousStatus === TicketStatus::Open
                     ? TicketStatus::InProgress
-                    : $lockedTicket->status
+                    : $previousStatus
             );
 
             $updates = array_merge(
@@ -212,6 +275,14 @@ class TicketService
                 ],
             );
 
+            if ($this->notifications->canNotifyCustomerReply($lockedTicket, $now)) {
+                $updates['customer_reply_notified_at'] = $now;
+                $shouldNotifyCustomerReply = true;
+            }
+
+            $shouldNotifyStatusChanged = $previousStatus !== $nextStatus
+                && in_array($nextStatus, [TicketStatus::Resolved, TicketStatus::Closed], true);
+
             $message = $lockedTicket->messages()->create([
                 'user_id' => $admin->id,
                 'sender_role' => UserRole::Admin,
@@ -219,9 +290,22 @@ class TicketService
             ]);
 
             $lockedTicket->forceFill($updates)->save();
+            $updatedTicket = $lockedTicket;
 
             return $message;
         });
+
+        if ($updatedTicket !== null) {
+            if ($shouldNotifyCustomerReply) {
+                $this->notifications->notifyCustomerAdminReplied($updatedTicket);
+            }
+
+            if ($shouldNotifyStatusChanged) {
+                $this->notifications->notifyCustomerStatusChanged($updatedTicket);
+            }
+        }
+
+        return $message;
     }
 
     /**
@@ -233,7 +317,9 @@ class TicketService
             throw new AuthorizationException('Hanya Admin yang dapat memperbarui Ticket ini.');
         }
 
-        return DB::transaction(function () use ($ticket, $attributes): Ticket {
+        $shouldNotifyStatusChanged = false;
+
+        $updatedTicket = DB::transaction(function () use ($ticket, $attributes, &$shouldNotifyStatusChanged): Ticket {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
             $now = now();
             $updates = [];
@@ -245,11 +331,15 @@ class TicketService
                     ]);
                 }
 
+                $previousStatus = $lockedTicket->status;
                 $nextStatus = $attributes['status'] instanceof TicketStatus
                     ? $attributes['status']
                     : TicketStatus::from($attributes['status']);
 
                 $updates = array_merge($updates, $this->statusTransitionAttributes($lockedTicket, $nextStatus, $now));
+
+                $shouldNotifyStatusChanged = $previousStatus !== $nextStatus
+                    && in_array($nextStatus, [TicketStatus::Resolved, TicketStatus::Closed], true);
             }
 
             if (array_key_exists('internal_priority', $attributes) && $attributes['internal_priority'] !== null) {
@@ -277,6 +367,23 @@ class TicketService
 
             return $lockedTicket;
         });
+
+        if ($shouldNotifyStatusChanged) {
+            $this->notifications->notifyCustomerStatusChanged($updatedTicket);
+        }
+
+        return $updatedTicket;
+    }
+
+    public function markAsRead(Ticket $ticket, User $viewer): void
+    {
+        $now = now();
+        $updates = $viewer->isAdmin()
+            ? ['admin_last_read_at' => $now, 'admin_reply_notified_at' => null]
+            : ['customer_last_read_at' => $now, 'customer_reply_notified_at' => null];
+
+        DB::table('tickets')->where('id', $ticket->id)->update($updates);
+        $ticket->forceFill($updates)->syncOriginalAttributes(array_keys($updates));
     }
 
     /**

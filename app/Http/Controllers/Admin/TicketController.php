@@ -21,8 +21,10 @@ class TicketController extends Controller
         private readonly MarkdownRenderer $markdown,
     ) {}
 
-    public function show(Ticket $ticket): View
+    public function show(Request $request, Ticket $ticket): View
     {
+        $this->ticketService->markAsRead($ticket, $request->user());
+
         $ticket->load(['user', 'category', 'messages.user', 'internalNotes.admin']);
 
         $renderedMessages = $ticket->messages->map(fn ($message) => [

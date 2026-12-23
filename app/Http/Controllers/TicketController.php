@@ -89,9 +89,11 @@ class TicketController extends Controller
             ->with('status', "Ticket {$ticket->ticket_code} berhasil dibuat.");
     }
 
-    public function show(Ticket $ticket): View
+    public function show(Request $request, Ticket $ticket): View
     {
         Gate::authorize('view', $ticket);
+
+        $this->ticketService->markAsRead($ticket, $request->user());
 
         $ticket->load(['category', 'messages.user']);
 

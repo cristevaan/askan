@@ -76,6 +76,20 @@ class Ticket extends Model
         return $query->whereIn('status', TicketStatus::activeValues());
     }
 
+    public function isUnreadForAdmin(): bool
+    {
+        return $this->last_message_by_role === UserRole::Customer
+            && $this->last_message_at !== null
+            && ($this->admin_last_read_at === null || $this->last_message_at->gt($this->admin_last_read_at));
+    }
+
+    public function isUnreadForCustomer(): bool
+    {
+        return $this->last_message_by_role === UserRole::Admin
+            && $this->last_message_at !== null
+            && ($this->customer_last_read_at === null || $this->last_message_at->gt($this->customer_last_read_at));
+    }
+
     public static function formatCode(int $id): string
     {
         return 'ASK-'.str_pad((string) $id, 4, '0', STR_PAD_LEFT);

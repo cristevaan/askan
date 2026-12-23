@@ -89,9 +89,16 @@
                                         </a>
                                     </td>
                                     <td class="px-6 py-4 font-medium text-slate-900">
-                                        <a href="{{ route('tickets.show', $ticket) }}" class="hover:text-indigo-700">
-                                            {{ $ticket->subject }}
-                                        </a>
+                                        <div class="flex items-center gap-2">
+                                            <a href="{{ route('tickets.show', $ticket) }}" class="hover:text-indigo-700">
+                                                {{ $ticket->subject }}
+                                            </a>
+                                            @if ($ticket->isUnreadForCustomer())
+                                                <span class="inline-flex shrink-0 items-center rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                                    Belum Dibaca
+                                                </span>
+                                            @endif
+                                        </div>
                                     </td>
                                     <td class="px-6 py-4 text-slate-600 whitespace-nowrap">
                                         {{ $ticket->category->name }}
@@ -115,7 +122,14 @@
                         <li class="p-4">
                             <a href="{{ route('tickets.show', $ticket) }}" class="block space-y-2">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-mono text-xs font-semibold text-indigo-700">{{ $ticket->ticket_code }}</span>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-mono text-xs font-semibold text-indigo-700">{{ $ticket->ticket_code }}</span>
+                                        @if ($ticket->isUnreadForCustomer())
+                                            <span class="inline-flex shrink-0 items-center rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                                Belum Dibaca
+                                            </span>
+                                        @endif
+                                    </div>
                                     <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset {{ $ticket->status->badgeClasses() }}">
                                         {{ $ticket->status->label() }}
                                     </span>

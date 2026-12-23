@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\TicketController as AdminTicketController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\PasswordResetController;
@@ -56,6 +58,9 @@ Route::middleware(['auth', 'not-suspended'])->group(function () {
     });
 
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
-        Route::get('/', fn () => view('admin.dashboard'))->name('dashboard');
+        Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/tickets/{ticket:ticket_code}', [AdminTicketController::class, 'show'])->name('tickets.show');
+        Route::post('/tickets/{ticket:ticket_code}/messages', [AdminTicketController::class, 'storeMessage'])->name('tickets.messages.store');
+        Route::patch('/tickets/{ticket:ticket_code}', [AdminTicketController::class, 'update'])->name('tickets.update');
     });
 });

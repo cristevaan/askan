@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Enums\InternalPriority;
+use App\Enums\TicketStatus;
+use App\Http\Controllers\Controller;
+use App\Models\Category;
+use App\Models\Ticket;
+use App\Services\MarkdownRenderer;
+use App\Services\TicketService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class TicketController extends Controller
+{
+    public function __construct(
+        private readonly TicketService $ticketService,
+        private readonly MarkdownRenderer $markdown,
+    ) {}
+
+    public function show(Ticket $ticket): View
+    {
+        $ticket->load(['user', 'category', 'messages.user']);
+
+        $renderedMessages = $ticket->messages->map(fn ($message) => [
+            'message' => $message,
+            'html' => $this->markdown->render($message->body),
+        ]);
+
+        $categories = Category::query()
+            ->where(fn ($query) => $query->where('is_active', true)->orWhereKey($ticket->category_id))
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        $defaultTargetStatus = $ticket->status === TicketStatus::Open
+            ? TicketStatus::InProgress
+            : $ticket->status;
+
+        return view('admin.tickets.show', [
+            'ticket' => $ticket,
+            'renderedMessages' => $renderedMessages,
+            'categories' => $categories,
+            'defaultTargetStatus' => $defaultTargetStatus,
+        ]);
+    }
+
+    public function storeMessage(Request $request, Ticket $ticket): RedirectResponse
+    {
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:10000'],
+            'target_status' => ['nullable', Rule::enum(TicketStatus::class)],
+        ], [
+            'body.required' => 'Isi balasan Message wajib diisi.',
+            'body.max' => 'Isi balasan Message maksimal 10.000 karakter.',
+            'target_status.enum' => 'Status tujuan tidak valid.',
+        ]);
+
+        $targetStatus = isset($validated['target_status']) && $validated['target_status'] !== ''
+            ? TicketStatus::from($validated['target_status'])
+            : null;
+
+        $this->ticketService->postAdminReply(
+            ticket: $ticket,
+            admin: $request->user(),
+            body: $validated['body'],
+            targetStatus: $targetStatus,
+        );
+
+        return redirect()
+            ->route('admin.tickets.show', $ticket)
+            ->with('status', 'Balasan Admin berhasil dikirim.');
+    }
+
+    public function update(Request $request, Ticket $ticket): RedirectResponse
+    {
+        $validated = $request->validate([
+            'status' => ['sometimes', 'required', Rule::enum(TicketStatus::class)],
+            'internal_priority' => ['sometimes', 'required', Rule::enum(InternalPriority::class)],
+            'category_id' => ['sometimes', 'required', 'integer'],
+        ], [
+            'status.enum' => 'Status Ticket tidak valid.',
+            'internal_priority.enum' => 'Internal Priority tidak valid.',
+            'category_id.integer' => 'Kategori tidak valid.',
+        ]);
+
+        $ticket = $this->ticketService->updateByAdmin(
+            ticket: $ticket,
+            admin: $request->user(),
+            attributes: $validated,
+        );
+
+        return redirect()
+            ->route('admin.tickets.show', $ticket)
+            ->with('status', "Perubahan triase Ticket {$ticket->ticket_code} berhasil disimpan.");
+    }
+}

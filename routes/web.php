@@ -26,15 +26,15 @@ Route::get('/', function () {
 
 Route::middleware('guest')->group(function () {
     Route::get('/register', [RegisteredUserController::class, 'create'])->name('register');
-    Route::post('/register', [RegisteredUserController::class, 'store']);
+    Route::post('/register', [RegisteredUserController::class, 'store'])->middleware('throttle:register');
 
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
-    Route::post('/login', [AuthenticatedSessionController::class, 'store']);
+    Route::post('/login', [AuthenticatedSessionController::class, 'store'])->middleware('throttle:login');
 
     Route::get('/forgot-password', [PasswordResetController::class, 'create'])->name('password.request');
-    Route::post('/forgot-password', [PasswordResetController::class, 'store'])->name('password.email');
+    Route::post('/forgot-password', [PasswordResetController::class, 'store'])->middleware('throttle:password-reset')->name('password.email');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
-    Route::post('/reset-password', [PasswordResetController::class, 'update'])->name('password.update');
+    Route::post('/reset-password', [PasswordResetController::class, 'update'])->middleware('throttle:password-reset')->name('password.update');
 });
 
 Route::middleware(['auth', 'not-suspended'])->group(function () {
@@ -45,7 +45,7 @@ Route::middleware(['auth', 'not-suspended'])->group(function () {
         ->middleware('signed')
         ->name('verification.verify');
     Route::post('/email/verification-notification', [EmailVerificationController::class, 'send'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:verification-resend')
         ->name('verification.send');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -57,16 +57,16 @@ Route::middleware(['auth', 'not-suspended'])->group(function () {
     Route::middleware('customer')->group(function () {
         Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
         Route::get('/tickets/create', [TicketController::class, 'create'])->name('tickets.create');
-        Route::post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
+        Route::post('/tickets', [TicketController::class, 'store'])->middleware('throttle:ticket-create')->name('tickets.store');
         Route::get('/tickets/{ticket:ticket_code}', [TicketController::class, 'show'])->name('tickets.show');
-        Route::post('/tickets/{ticket:ticket_code}/messages', [TicketController::class, 'storeMessage'])->name('tickets.messages.store');
+        Route::post('/tickets/{ticket:ticket_code}/messages', [TicketController::class, 'storeMessage'])->middleware('throttle:message-create')->name('tickets.messages.store');
         Route::post('/tickets/{ticket:ticket_code}/close', [TicketController::class, 'close'])->name('tickets.close');
     });
 
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
         Route::get('/tickets/{ticket:ticket_code}', [AdminTicketController::class, 'show'])->withTrashed()->name('tickets.show');
-        Route::post('/tickets/{ticket:ticket_code}/messages', [AdminTicketController::class, 'storeMessage'])->name('tickets.messages.store');
+        Route::post('/tickets/{ticket:ticket_code}/messages', [AdminTicketController::class, 'storeMessage'])->middleware('throttle:message-create')->name('tickets.messages.store');
         Route::patch('/tickets/{ticket:ticket_code}', [AdminTicketController::class, 'update'])->name('tickets.update');
         Route::delete('/tickets/{ticket:ticket_code}', [AdminTicketController::class, 'destroy'])->name('tickets.destroy');
         Route::post('/tickets/{ticket:ticket_code}/restore', [AdminTicketController::class, 'restore'])->withTrashed()->name('tickets.restore');

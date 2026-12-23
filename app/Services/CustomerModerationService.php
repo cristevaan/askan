@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
@@ -22,7 +23,7 @@ class CustomerModerationService
             ]);
         }
 
-        return DB::transaction(function () use ($customer): User {
+        $suspendedCustomer = DB::transaction(function () use ($customer): User {
             $customer->forceFill([
                 'is_suspended' => true,
                 'suspended_at' => now(),
@@ -37,6 +38,14 @@ class CustomerModerationService
 
             return $customer;
         });
+
+        Log::warning('customer.suspended', [
+            'customer_id' => $suspendedCustomer->id,
+            'customer_email' => $suspendedCustomer->email,
+            'admin_id' => $admin->id,
+        ]);
+
+        return $suspendedCustomer;
     }
 
     public function unsuspend(User $customer, User $admin): User
@@ -55,6 +64,12 @@ class CustomerModerationService
             'is_suspended' => false,
             'suspended_at' => null,
         ])->save();
+
+        Log::info('customer.unsuspended', [
+            'customer_id' => $customer->id,
+            'customer_email' => $customer->email,
+            'admin_id' => $admin->id,
+        ]);
 
         return $customer;
     }

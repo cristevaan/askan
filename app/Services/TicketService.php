@@ -16,6 +16,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class TicketService
@@ -134,8 +135,9 @@ class TicketService
 
         $shouldNotifyAdmin = false;
         $updatedTicket = null;
+        $statusTransition = null;
 
-        $message = DB::transaction(function () use ($ticket, $customer, $trimmedBody, $attachments, &$shouldNotifyAdmin, &$updatedTicket): TicketMessage {
+        $message = DB::transaction(function () use ($ticket, $customer, $trimmedBody, $attachments, &$shouldNotifyAdmin, &$updatedTicket, &$statusTransition): TicketMessage {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -145,6 +147,7 @@ class TicketService
             }
 
             $now = now();
+            $previousStatus = $lockedTicket->status;
 
             $updates = [
                 'last_message_at' => $now,
@@ -159,9 +162,11 @@ class TicketService
 
             if ($lockedTicket->status === TicketStatus::WaitingForCustomer) {
                 $updates['status'] = TicketStatus::InProgress;
+                $statusTransition = [$previousStatus, TicketStatus::InProgress];
             } elseif ($lockedTicket->status === TicketStatus::Resolved) {
                 $updates['status'] = TicketStatus::Open;
                 $updates['resolved_at'] = null;
+                $statusTransition = [$previousStatus, TicketStatus::Open];
             }
 
             $message = $lockedTicket->messages()->create([
@@ -180,8 +185,21 @@ class TicketService
             return $message;
         });
 
-        if ($shouldNotifyAdmin && $updatedTicket !== null) {
-            $this->notifications->notifyAdminCustomerReplied($updatedTicket);
+        if ($updatedTicket !== null) {
+            if ($statusTransition !== null) {
+                $this->logStatusChange(
+                    $updatedTicket,
+                    $statusTransition[0],
+                    $statusTransition[1],
+                    UserRole::Customer->value,
+                    $customer->id,
+                    'customer_reply',
+                );
+            }
+
+            if ($shouldNotifyAdmin) {
+                $this->notifications->notifyAdminCustomerReplied($updatedTicket);
+            }
         }
 
         return $message;
@@ -191,7 +209,9 @@ class TicketService
     {
         Gate::forUser($customer)->authorize('close', $ticket);
 
-        $closedTicket = DB::transaction(function () use ($ticket): Ticket {
+        $previousStatus = null;
+
+        $closedTicket = DB::transaction(function () use ($ticket, &$previousStatus): Ticket {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -199,6 +219,8 @@ class TicketService
                     'status' => 'Ticket ini sudah berstatus Closed dan tidak dapat diubah lagi. Silakan buat Ticket baru jika Anda masih memerlukan bantuan.',
                 ]);
             }
+
+            $previousStatus = $lockedTicket->status;
 
             $lockedTicket->forceFill([
                 'status' => TicketStatus::Closed,
@@ -208,6 +230,15 @@ class TicketService
 
             return $lockedTicket;
         });
+
+        $this->logStatusChange(
+            $closedTicket,
+            $previousStatus,
+            TicketStatus::Closed,
+            UserRole::Customer->value,
+            $customer->id,
+            'customer_close',
+        );
 
         $this->notifications->notifyCustomerStatusChanged($closedTicket);
 
@@ -253,6 +284,15 @@ class TicketService
         });
 
         foreach ($closedTickets as $ticket) {
+            $this->logStatusChange(
+                $ticket,
+                TicketStatus::Resolved,
+                TicketStatus::Closed,
+                ClosedByType::System->value,
+                null,
+                'auto_close_7d',
+            );
+
             $this->notifications->notifyCustomerStatusChanged($ticket);
         }
 
@@ -287,8 +327,9 @@ class TicketService
         $shouldNotifyCustomerReply = false;
         $shouldNotifyStatusChanged = false;
         $updatedTicket = null;
+        $statusTransition = null;
 
-        $message = DB::transaction(function () use ($ticket, $admin, $trimmedBody, $targetStatus, $attachments, &$shouldNotifyCustomerReply, &$shouldNotifyStatusChanged, &$updatedTicket): TicketMessage {
+        $message = DB::transaction(function () use ($ticket, $admin, $trimmedBody, $targetStatus, $attachments, &$shouldNotifyCustomerReply, &$shouldNotifyStatusChanged, &$updatedTicket, &$statusTransition): TicketMessage {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -319,6 +360,10 @@ class TicketService
                 $shouldNotifyCustomerReply = true;
             }
 
+            if ($previousStatus !== $nextStatus) {
+                $statusTransition = [$previousStatus, $nextStatus];
+            }
+
             $shouldNotifyStatusChanged = $previousStatus !== $nextStatus
                 && in_array($nextStatus, [TicketStatus::Resolved, TicketStatus::Closed], true);
 
@@ -339,6 +384,17 @@ class TicketService
         });
 
         if ($updatedTicket !== null) {
+            if ($statusTransition !== null) {
+                $this->logStatusChange(
+                    $updatedTicket,
+                    $statusTransition[0],
+                    $statusTransition[1],
+                    UserRole::Admin->value,
+                    $admin->id,
+                    'admin_reply',
+                );
+            }
+
             if ($shouldNotifyCustomerReply) {
                 $this->notifications->notifyCustomerAdminReplied($updatedTicket);
             }
@@ -361,8 +417,9 @@ class TicketService
         }
 
         $shouldNotifyStatusChanged = false;
+        $statusTransition = null;
 
-        $updatedTicket = DB::transaction(function () use ($ticket, $attributes, &$shouldNotifyStatusChanged): Ticket {
+        $updatedTicket = DB::transaction(function () use ($ticket, $attributes, &$shouldNotifyStatusChanged, &$statusTransition): Ticket {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
             $now = now();
             $updates = [];
@@ -380,6 +437,10 @@ class TicketService
                     : TicketStatus::from($attributes['status']);
 
                 $updates = array_merge($updates, $this->statusTransitionAttributes($lockedTicket, $nextStatus, $now));
+
+                if ($previousStatus !== $nextStatus) {
+                    $statusTransition = [$previousStatus, $nextStatus];
+                }
 
                 $shouldNotifyStatusChanged = $previousStatus !== $nextStatus
                     && in_array($nextStatus, [TicketStatus::Resolved, TicketStatus::Closed], true);
@@ -411,6 +472,17 @@ class TicketService
             return $lockedTicket;
         });
 
+        if ($statusTransition !== null) {
+            $this->logStatusChange(
+                $updatedTicket,
+                $statusTransition[0],
+                $statusTransition[1],
+                UserRole::Admin->value,
+                $admin->id,
+                'admin_manual',
+            );
+        }
+
         if ($shouldNotifyStatusChanged) {
             $this->notifications->notifyCustomerStatusChanged($updatedTicket);
         }
@@ -437,6 +509,12 @@ class TicketService
 
         if (! $ticket->trashed()) {
             $ticket->delete();
+
+            Log::warning('ticket.spam.archived', [
+                'ticket_id' => $ticket->id,
+                'ticket_code' => $ticket->ticket_code,
+                'admin_id' => $admin->id,
+            ]);
         }
     }
 
@@ -448,9 +526,34 @@ class TicketService
 
         if ($ticket->trashed()) {
             $ticket->restore();
+
+            Log::info('ticket.spam.restored', [
+                'ticket_id' => $ticket->id,
+                'ticket_code' => $ticket->ticket_code,
+                'admin_id' => $admin->id,
+            ]);
         }
 
         return $ticket;
+    }
+
+    private function logStatusChange(
+        Ticket $ticket,
+        TicketStatus $fromStatus,
+        TicketStatus $toStatus,
+        string $actorType,
+        ?int $actorId,
+        string $trigger,
+    ): void {
+        Log::info('ticket.status.changed', [
+            'ticket_id' => $ticket->id,
+            'ticket_code' => $ticket->ticket_code,
+            'from_status' => $fromStatus->value,
+            'to_status' => $toStatus->value,
+            'actor_type' => $actorType,
+            'actor_id' => $actorId,
+            'trigger' => $trigger,
+        ]);
     }
 
     /**

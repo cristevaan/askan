@@ -17,4 +17,18 @@ class TicketPolicy
             && $ticket->user_id === $user->id
             && ! $ticket->trashed();
     }
+
+    public function reply(User $user, Ticket $ticket): bool
+    {
+        return $user->isCustomer()
+            && $ticket->user_id === $user->id
+            && ! $ticket->trashed();
+    }
+
+    public function close(User $user, Ticket $ticket): bool
+    {
+        return $user->isCustomer()
+            && $ticket->user_id === $user->id
+            && ! $ticket->trashed();
+    }
 }

@@ -133,13 +133,15 @@ class AttachmentService
      * @param  array<int, UploadedFile>  $files
      * @return Collection<int, TicketAttachment>
      */
-    public function storeForMessage(TicketMessage $message, array $files): Collection
+    public function storeForMessage(TicketMessage $message, array $files, bool $alreadyValidated = false): Collection
     {
         if ($files === []) {
             return collect();
         }
 
-        $this->validateFiles($files);
+        if (! $alreadyValidated) {
+            $this->validateFiles($files);
+        }
 
         $disk = Storage::disk(self::DISK);
         $storedPaths = [];

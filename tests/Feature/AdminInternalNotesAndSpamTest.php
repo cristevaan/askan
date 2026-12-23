@@ -85,14 +85,14 @@ class AdminInternalNotesAndSpamTest extends TestCase
             ->assertSee('Catatan diperbarui: bug terkonfirmasi di staging.')
             ->assertDontSee('Catatan awal: cek log server sebelum balas.');
 
-        // Empty body rejected
+        // Empty body rejected (isolated in 'note' error bag)
         $this->actingAs($admin)
             ->from("/admin/tickets/{$ticket->ticket_code}")
             ->patch("/admin/tickets/{$ticket->ticket_code}/notes/{$noteId}", [
                 'body' => '   ',
             ])
             ->assertRedirect("/admin/tickets/{$ticket->ticket_code}")
-            ->assertSessionHasErrors('body');
+            ->assertSessionHasErrors('body', null, 'note');
 
         // Delete
         $deleteResponse = $this->actingAs($admin)
@@ -100,6 +100,27 @@ class AdminInternalNotesAndSpamTest extends TestCase
 
         $deleteResponse->assertRedirect("/admin/tickets/{$ticket->ticket_code}");
         $this->assertDatabaseMissing('ticket_internal_notes', ['id' => $noteId]);
+    }
+
+    public function test_invalid_internal_note_error_and_old_input_never_leak_into_public_reply_form(): void
+    {
+        $admin = $this->createAdmin();
+        $ticket = Ticket::factory()->status(TicketStatus::Open)->create();
+        $oversizedNote = 'RAHASIA-DRAFT-NOTE-'.str_repeat('x', 10005);
+
+        $response = $this->actingAs($admin)
+            ->from("/admin/tickets/{$ticket->ticket_code}")
+            ->followingRedirects()
+            ->post("/admin/tickets/{$ticket->ticket_code}/notes", [
+                'body' => $oversizedNote,
+            ]);
+
+        $response->assertOk();
+        $response->assertSee('Isi Internal Note maksimal 10.000 karakter.', false);
+
+        $html = $response->getContent();
+        $this->assertMatchesRegularExpression('/<textarea[^>]*id="body"[^>]*><\/textarea>/', $html);
+        $this->assertStringNotContainsString('RAHASIA-DRAFT-NOTE-', $html);
     }
 
     public function test_customers_are_forbidden_from_note_spam_and_restore_routes_and_never_see_note_content(): void
@@ -242,6 +263,12 @@ class AdminInternalNotesAndSpamTest extends TestCase
             ->assertDontSee($spamTicket->ticket_code);
 
         // Admin can inspect trashed Ticket detail with Spam banner, Restore button, and read-only note
+        $notifiedAt = now()->subMinutes(10)->startOfSecond();
+        $spamTicket->forceFill([
+            'admin_last_read_at' => null,
+            'admin_reply_notified_at' => $notifiedAt,
+        ])->save();
+
         $this->actingAs($admin)
             ->get(route('admin.tickets.show', $spamTicket))
             ->assertOk()
@@ -252,6 +279,10 @@ class AdminInternalNotesAndSpamTest extends TestCase
             ->assertDontSee('Simpan Triase')
             ->assertDontSee('Arsipkan sebagai Spam')
             ->assertDontSee('Tambah Internal Note');
+
+        $spamTicket->refresh();
+        $this->assertNull($spamTicket->admin_last_read_at);
+        $this->assertEquals($notifiedAt->timestamp, $spamTicket->admin_reply_notified_at?->timestamp);
 
         // Direct reply/triage/note mutations rejected on trashed Ticket
         $this->actingAs($admin)

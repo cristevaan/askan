@@ -49,7 +49,7 @@
                             {{ $ticket->status->label() }}
                         </span>
                         <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset {{ $ticket->internal_priority->badgeClasses() }}">
-                            Priority: {{ $ticket->internal_priority->label() }}
+                            Internal Priority: {{ $ticket->internal_priority->label() }}
                         </span>
                     </div>
                     <h1 class="text-2xl font-bold tracking-tight text-slate-900">{{ $ticket->subject }}</h1>
@@ -74,7 +74,7 @@
                 <div>
                     <dt class="text-xs font-medium text-slate-500">Service Tier</dt>
                     <dd class="mt-1 font-medium text-slate-900">
-                        {{ $ticket->service_tier === \App\Enums\ServiceTier::Priority ? 'Priority / Fast-Track' : 'Standard' }}
+                        {{ $ticket->service_tier->label() }}
                     </dd>
                 </div>
                 <div>
@@ -112,7 +112,7 @@
                                     maxlength="10000"
                                     placeholder="Tulis balasan untuk Customer di sini..."
                                     class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                                >{{ old('body') }}</textarea>
+                                >{{ $errors->note->any() ? '' : old('body') }}</textarea>
                                 @error('body')
                                     <p class="mt-1.5 text-sm text-rose-600">{{ $message }}</p>
                                 @enderror
@@ -280,6 +280,12 @@
                             Privat
                         </span>
                     </div>
+
+                    @error('body', 'note')
+                        <div role="alert" class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                            {{ $message }}
+                        </div>
+                    @enderror
 
                     @if ($ticket->internalNotes->isEmpty())
                         <p class="rounded-xl border border-dashed border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-800">

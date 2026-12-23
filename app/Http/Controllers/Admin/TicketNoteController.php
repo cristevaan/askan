@@ -12,7 +12,7 @@ class TicketNoteController extends Controller
 {
     public function store(Request $request, Ticket $ticket): RedirectResponse
     {
-        $validated = $request->validate([
+        $validated = $request->validateWithBag('note', [
             'body' => ['required', 'string', 'max:10000'],
         ], [
             'body.required' => 'Isi Internal Note wajib diisi.',
@@ -33,7 +33,7 @@ class TicketNoteController extends Controller
     {
         abort_unless($note->ticket_id === $ticket->id, 404);
 
-        $validated = $request->validate([
+        $validated = $request->validateWithBag('note', [
             'body' => ['required', 'string', 'max:10000'],
         ], [
             'body.required' => 'Isi Internal Note wajib diisi.',

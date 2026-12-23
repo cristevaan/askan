@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Notifications\VerifyEmailNotification;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -36,7 +37,7 @@ class EmailVerificationTest extends TestCase
             ->assertRedirect(route('tickets.index'))
             ->assertSessionHas('status', 'Tautan verifikasi baru telah dikirim ke alamat email Anda.');
 
-        Notification::assertSentTo($user, VerifyEmailNotification::class);
+        Notification::assertSentTo($user, VerifyEmailNotification::class, fn ($notification) => $notification instanceof ShouldQueue);
     }
 
     public function test_customer_can_verify_email_via_signed_link(): void

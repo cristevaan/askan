@@ -25,7 +25,9 @@ class TicketController extends Controller
 
     public function show(Request $request, Ticket $ticket): View
     {
-        $this->ticketService->markAsRead($ticket, $request->user());
+        if (! $ticket->trashed()) {
+            $this->ticketService->markAsRead($ticket, $request->user());
+        }
 
         $ticket->load(['user', 'category', 'messages.user', 'messages.attachments', 'internalNotes.admin']);
 
@@ -40,9 +42,7 @@ class TicketController extends Controller
             ->orderBy('name')
             ->get();
 
-        $defaultTargetStatus = $ticket->status === TicketStatus::Open
-            ? TicketStatus::InProgress
-            : $ticket->status;
+        $defaultTargetStatus = $this->ticketService->defaultAdminReplyStatus($ticket);
 
         return view('admin.tickets.show', [
             'ticket' => $ticket,

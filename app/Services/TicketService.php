@@ -26,6 +26,13 @@ class TicketService
         private readonly TicketNotificationService $notifications,
     ) {}
 
+    public function defaultAdminReplyStatus(Ticket $ticket): TicketStatus
+    {
+        return $ticket->status === TicketStatus::Open
+            ? TicketStatus::InProgress
+            : $ticket->status;
+    }
+
     public function activeTicketCount(User $customer): int
     {
         return Ticket::query()
@@ -100,7 +107,7 @@ class TicketService
             ]);
 
             if ($attachments !== []) {
-                $this->attachmentService->storeForMessage($openingMessage, $attachments);
+                $this->attachmentService->storeForMessage($openingMessage, $attachments, alreadyValidated: true);
             }
 
             return $ticket->load(['category', 'user', 'messages.attachments']);
@@ -176,7 +183,7 @@ class TicketService
             ]);
 
             if ($attachments !== []) {
-                $this->attachmentService->storeForMessage($message, $attachments);
+                $this->attachmentService->storeForMessage($message, $attachments, alreadyValidated: true);
             }
 
             $lockedTicket->forceFill($updates)->save();
@@ -340,11 +347,7 @@ class TicketService
 
             $now = now();
             $previousStatus = $lockedTicket->status;
-            $nextStatus = $targetStatus ?? (
-                $previousStatus === TicketStatus::Open
-                    ? TicketStatus::InProgress
-                    : $previousStatus
-            );
+            $nextStatus = $targetStatus ?? $this->defaultAdminReplyStatus($lockedTicket);
 
             $updates = array_merge(
                 $this->statusTransitionAttributes($lockedTicket, $nextStatus, $now),
@@ -374,7 +377,7 @@ class TicketService
             ]);
 
             if ($attachments !== []) {
-                $this->attachmentService->storeForMessage($message, $attachments);
+                $this->attachmentService->storeForMessage($message, $attachments, alreadyValidated: true);
             }
 
             $lockedTicket->forceFill($updates)->save();
@@ -421,16 +424,17 @@ class TicketService
 
         $updatedTicket = DB::transaction(function () use ($ticket, $attributes, &$shouldNotifyStatusChanged, &$statusTransition): Ticket {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedTicket->status === TicketStatus::Closed) {
+                throw ValidationException::withMessages([
+                    'status' => 'Ticket ini sudah berstatus Closed dan bersifat read-only. Data triase tidak dapat diubah lagi.',
+                ]);
+            }
+
             $now = now();
             $updates = [];
 
             if (array_key_exists('status', $attributes) && $attributes['status'] !== null) {
-                if ($lockedTicket->status === TicketStatus::Closed) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Ticket ini sudah berstatus Closed dan bersifat read-only. Status tidak dapat diubah lagi.',
-                    ]);
-                }
-
                 $previousStatus = $lockedTicket->status;
                 $nextStatus = $attributes['status'] instanceof TicketStatus
                     ? $attributes['status']

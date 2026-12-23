@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
@@ -27,7 +28,7 @@ class PasswordResetTest extends TestCase
         $this->post(route('password.email'), ['email' => 'customer@example.com'])
             ->assertSessionHas('status');
 
-        Notification::assertSentTo($user, ResetPasswordNotification::class);
+        Notification::assertSentTo($user, ResetPasswordNotification::class, fn ($notification) => $notification instanceof ShouldQueue);
     }
 
     public function test_user_can_reset_password_with_valid_single_use_token(): void
@@ -80,5 +81,17 @@ class PasswordResetTest extends TestCase
         ])->assertSessionHasErrors('email');
 
         $this->assertFalse(Hash::check('password-baru-123', $user->fresh()->password));
+    }
+
+    public function test_missing_reset_token_returns_indonesian_validation_error(): void
+    {
+        $this->post(route('password.update'), [
+            'token' => '',
+            'email' => 'customer@example.com',
+            'password' => 'password-baru-123',
+            'password_confirmation' => 'password-baru-123',
+        ])->assertSessionHasErrors([
+            'token' => 'Token atur ulang kata sandi wajib diisi.',
+        ]);
     }
 }

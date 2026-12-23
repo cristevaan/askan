@@ -169,7 +169,8 @@ class AdminCustomerTest extends TestCase
             ->assertSee('Tiket Aktif Rina')
             ->assertSee($spamTicket->ticket_code)
             ->assertSee('Tiket Spam Rina')
-            ->assertSee('Spam');
+            ->assertSee('Spam')
+            ->assertSee(route('admin.tickets.show', $spamTicket), false);
     }
 
     public function test_suspending_customer_invalidates_db_sessions_blocks_access_leaves_tickets_intact_sends_no_email_and_shows_badge(): void

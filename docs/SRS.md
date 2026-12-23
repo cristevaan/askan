@@ -6,9 +6,9 @@
 | --- | --- |
 | **Nama Proyek** | Askan |
 | **Jenis Dokumen** | Software Requirements Specification (SRS) |
-| **Versi Dokumen** | `1.0.0-draft` |
-| **Status** | Draft (Hasil Penyelarasan Kebutuhan Awal) |
-| **Tanggal** | 2026-12-22 |
+| **Versi Dokumen** | `1.1.0-draft` |
+| **Status** | Draft (Diselaraskan untuk Phase 1 MVP) |
+| **Tanggal** | 2026-12-23 |
 | **Penulis** | Pemilik Produk / Solo Admin Askan |
 | **Organisasi / Pemilik** | Askan (Independent / Personal Project) |
 | **Standar Acuan** | IEEE Std 830-1998, ISO/IEC/IEEE 29148:2018, [`jam01/SRS-Template`](https://github.com/jam01/SRS-Template/blob/master/srs-template.md) |
@@ -74,6 +74,7 @@
 | Versi | Tanggal | Penulis | Ringkasan Perubahan |
 | --- | --- | --- | --- |
 | `1.0.0-draft` | 2026-12-22 | Pemilik Produk / Solo Admin | Penyusunan awal SRS Askan berdasarkan 21 keputusan hasil penyelarasan kebutuhan (Phase 1 MVP rinci, Phase 2 & 3 konseptual). |
+| `1.1.0-draft` | 2026-12-23 | Pemilik Produk / Solo Admin | Penyelarasan detail Phase 1 (MVP): hak tutup paksa `Closed` oleh Admin, pesan *append-only* untuk semua pihak, deskripsi awal sebagai *Message* pertama, urutan FIFO & tab *Spam/Restore*, email ringkas tanpa isi pesan + *cooldown* 5 menit, stack Blade+Tailwind v4+Alpine.js & PostgreSQL 15+, serta penambahan `GLOSSARY.md` dan `docs/adr/`. |
 
 ---
 
@@ -128,7 +129,7 @@ Hal-hal berikut **secara eksplisit tidak termasuk** dalam Phase 1 (MVP):
 | **Fast-Track** | Opsi pembayaran per tiket (*Pay-per-Ticket*) pada Phase 2 untuk menaikkan satu tiket ke jalur prioritas dengan target respon lebih cepat. |
 | **SLA** | *Service Level Agreement* — target waktu respon pertama/tindak lanjut Admin yang dihitung pada jam operasional Admin tanpa mekanisme *auto-refund*. |
 | **Internal Notes** | Catatan teks pribadi pada halaman detail tiket yang hanya dapat dilihat dan ditulis oleh Admin (tidak pernah dikirim atau ditampilkan ke Customer). |
-| **Append-Only** | Kebijakan integritas pesan yang melarang pengeditan maupun penghapusan pesan setelah dikirim ke dalam thread tiket oleh Customer. |
+| **Append-Only** | Kebijakan integritas pesan yang melarang pengeditan maupun penghapusan pesan setelah dikirim ke dalam thread tiket baik oleh Customer maupun Admin. |
 | **Soft Delete** | Mekanisme penyembunyian/penghapusan logis pada basis data (mis. mengisi kolom `deleted_at`) sehingga data tetap tersimpan untuk jejak audit. |
 | **KB (Knowledge Base)** | Kumpulan artikel FAQ/dokumentasi publik yang dikurasi Admin sebagai satu-satunya sumber jawaban *Pre-Ticket FAQ Assistant* pada Phase 3. |
 | **Pre-Ticket Deflection** | Upaya menjawab pertanyaan umum Customer melalui *Pre-Ticket FAQ Assistant* sebelum Customer benar-benar membuka tiket baru. |
@@ -222,27 +223,27 @@ Ringkasan kapabilitas fungsional Askan per modul:
 ```mermaid
 stateDiagram-v2
     [*] --> Open : Customer membuat tiket baru
-    Open --> In_Progress : Admin mulai menangani
+    Open --> In_Progress : Admin mulai menangani / balas (default)
     Open --> Waiting_for_Customer : Admin meminta info lanjutan
     Open --> Resolved : Admin menandai selesai
-    Open --> Closed : Customer klik "Konfirmasi Selesai"
+    Open --> Closed : Customer klik "Konfirmasi Selesai" / Admin tutup paksa
 
     In_Progress --> Waiting_for_Customer : Admin meminta info lanjutan
     In_Progress --> Resolved : Admin menandai selesai
-    In_Progress --> Closed : Customer klik "Konfirmasi Selesai"
+    In_Progress --> Closed : Customer klik "Konfirmasi Selesai" / Admin tutup paksa
 
     Waiting_for_Customer --> In_Progress : Customer membalas pesan (auto)
     Waiting_for_Customer --> Resolved : Admin menandai selesai
-    Waiting_for_Customer --> Closed : Customer klik "Konfirmasi Selesai"
+    Waiting_for_Customer --> Closed : Customer klik "Konfirmasi Selesai" / Admin tutup paksa
 
     Resolved --> Open : Customer membalas pesan (auto)
-    Resolved --> Closed : Customer klik "Konfirmasi Selesai"
+    Resolved --> Closed : Customer klik "Konfirmasi Selesai" / Admin tutup paksa
     Resolved --> Closed : Auto-close scheduler (7 hari / 168 jam tanpa balasan)
 
     Closed --> [*] : Read-only / terminal (tidak dapat dibalas atau di-reopen)
 ```
 
-> *Catatan Status Aktif:* Status `Open`, `In Progress`, `Waiting for Customer`, dan **`Resolved`** seluruhnya dihitung sebagai **tiket aktif** terhadap kuota tiket aktif Customer sampai tiket resmi berstatus `Closed`.
+> *Catatan Status Aktif & Koreksi Admin:* Status `Open`, `In Progress`, `Waiting for Customer`, dan **`Resolved`** seluruhnya dihitung sebagai **tiket aktif** terhadap kuota tiket aktif Customer sampai tiket resmi berstatus `Closed`. Selama tiket belum `Closed`, Admin bebas memindahkan status secara manual di antara 4 status aktif maupun menutup paksa ke `Closed`.
 
 ### 2.3 Product Constraints
 
@@ -251,7 +252,7 @@ stateDiagram-v2
 3. **Privasi Tiket Mutlak:** Seluruh tiket dan lampirannya bersifat privat (hanya dapat diakses oleh Customer pembuat tiket dan Admin).
 4. **Kuota Tiket Aktif sejak MVP:** Setiap akun gratis dibatasi maksimal **1 tiket aktif** pada satu waktu (`Open`, `In Progress`, `Waiting for Customer`, atau `Resolved`) hingga tiket berstatus `Closed`.
 5. **Kontrol Prioritas Internal:** Customer tidak boleh memilih atau mengubah `internal_priority` (`Low`/`Normal`/`High`) dan label tersebut tidak boleh ditampilkan kepada Customer.
-6. **Batasan Lampiran & Integritas Thread:** Format diizinkan hanya `JPG`, `PNG`, `WebP`, `PDF`, `TXT`, dan `ZIP`; ukuran maks **5 MB per file**; jumlah maks **3 file per pesan**; pesan bersifat *append-only* (tidak dapat diedit/dihapus Customer).
+6. **Batasan Lampiran & Integritas Thread:** Format diizinkan hanya `JPG`, `PNG`, `WebP`, `PDF`, `TXT`, dan `ZIP`; ukuran maks **5 MB per file**; jumlah maks **3 file per pesan**; pesan bersifat *append-only* (tidak dapat diedit/dihapus oleh Customer maupun Admin) dan wajib berisi teks.
 7. **Kebijakan SLA Phase 2:** Target waktu respon (SLA) dihitung berdasarkan jam operasional Admin yang diumumkan secara transparan tanpa mekanisme *auto-refund*.
 8. **Teknologi Inti:** Harus dibangun menggunakan ekosistem Laravel PHP (PHP 8.2+) dan basis data relasional (MySQL 8+ atau PostgreSQL 15+).
 
@@ -260,7 +261,7 @@ stateDiagram-v2
 | Peran | Deskripsi & Jumlah | Pembuatan Akun | Kemampuan Teknis | Hak Akses Utama |
 | --- | --- | --- | --- | --- |
 | **Customer** | Pengguna eksternal yang bertanya, mengajukan permintaan, atau melaporkan bug atas proyek milik Admin (puluhan hingga ratusan pengguna aktif di skala awal). | Registrasi mandiri (*self-register*) dengan verifikasi email wajib. | Umum (terbiasa menggunakan aplikasi web standar di desktop/mobile). | Mengelola profil sendiri, membuat tiket (sesuai kuota aktif), melihat & membalas tiket milik sendiri, mengunduh lampiran tiket sendiri, dan menutup (`Closed`) tiket sendiri. |
-| **Admin** | Pemilik tunggal produk (*solo-admin*, tepat 1 akun pada operasi MVP). | Dibuat melalui *database seeder* atau perintah Artisan CLI (tanpa signup publik). | Tinggi (pengembang & operator sistem). | Akses penuh ke dashboard metrik, seluruh tiket (kecuali akun berbeda—karena hanya 1 Admin), ubah status/prioritas/kategori, *Internal Notes*, *soft delete* tiket spam, CRUD kategori, serta lihat riwayat & *suspend/unsuspend* Customer. |
+| **Admin** | Pemilik tunggal produk (*solo-admin*, tepat 1 akun pada operasi MVP). | Dibuat melalui *database seeder* atau perintah Artisan CLI (tanpa signup publik). | Tinggi (pengembang & operator sistem). | Akses penuh ke dashboard metrik, seluruh tiket, ubah status (antar 4 status aktif & tutup paksa `Closed`), ubah prioritas internal/kategori, kelola *Internal Notes*, *soft delete* & *restore* tiket spam, CRUD kategori, serta lihat riwayat & *suspend/unsuspend* Customer. |
 
 ### 2.5 Assumptions and Dependencies
 
@@ -307,9 +308,9 @@ Konvensi penulisan kebutuhan:
 
 | ID | Fase | Deskripsi Kebutuhan Antarmuka Pengguna |
 | --- | --- | --- |
-| `IF-UI-01` | `[Phase 1 - MVP]` | **Halaman Autentikasi Terpusat:** Sistem harus menyediakan satu halaman login terpusat (mengarahkan Admin ke Admin Dashboard dan Customer ke Portal Customer), halaman registrasi khusus Customer, halaman permintaan verifikasi ulang email, serta halaman lupa/reset password. |
+| `IF-UI-01` | `[Phase 1 - MVP]` | **Halaman Depan & Autentikasi Terpusat:** Sistem harus menyediakan halaman depan (`/`) 1 layar ringkas (menampilkan nama/deskripsi singkat Askan serta tombol Masuk & Daftar, dengan pengalihan otomatis ke Portal Customer atau Admin Dashboard jika sudah login), satu halaman login terpusat, halaman registrasi khusus Customer, halaman permintaan verifikasi ulang email, serta halaman lupa/reset password. |
 | `IF-UI-02` | `[Phase 1 - MVP]` | **Portal Customer:** Sistem harus menyediakan tampilan daftar tiket milik Customer (beserta *unread badge*, status, dan tanggal pembaruan terakhir), indikator kuota tiket aktif (format `X / Y`), halaman pembuatan tiket baru (yang terkunci disertai penjelasan jelas saat kuota penuh atau email belum terverifikasi), halaman profil/ganti password, dan halaman detail thread tiket (riwayat pesan kronologis, form balasan + lampiran, serta tombol **"Konfirmasi Selesai (Close)"**). |
-| `IF-UI-03` | `[Phase 1 - MVP]` | **Admin Dashboard:** Sistem harus menyediakan kartu ringkasan metrik (`Open`, `In Progress`, `Waiting for Customer`, dan *Needs Response*), tabel antrean tiket (filter status/kategori/prioritas internal, kolom pencarian, dan pengurutan), halaman detail tiket Admin (thread, balasan + lampiran, kontrol status/prioritas internal/kategori, tombol *soft delete* spam, serta panel **Internal Notes** terpisah secara visual), halaman CRUD Kategori/Topik, dan halaman manajemen Customer (daftar, riwayat tiket, tombol suspend/unsuspend). |
+| `IF-UI-03` | `[Phase 1 - MVP]` | **Admin Dashboard:** Sistem harus menyediakan kartu ringkasan metrik (`Open`, `In Progress`, `Waiting for Customer`, dan *Needs Response*), tabel antrean tiket (default hanya tiket aktif dengan filter/tab terpisah untuk `Closed` dan `Spam` beserta tombol *Restore*, filter kategori/prioritas internal, pencarian, dan pengurutan), halaman detail tiket Admin (thread, form balasan + lampiran dengan pilihan target status langsung, kontrol status/tutup paksa `Closed`/prioritas internal/kategori, tombol *soft delete* spam, serta panel **Internal Notes** terpisah secara visual), halaman CRUD Kategori, dan halaman manajemen Customer (daftar, riwayat tiket, lencana *Suspended*, tombol suspend/unsuspend). |
 | `IF-UI-04` | `[Phase 1 - MVP]` | **Responsivitas Antarmuka:** Seluruh halaman Portal Customer dan Admin Dashboard harus responsif dan dapat digunakan dengan baik pada browser modern di layar desktop (≥ 1024px) maupun mobile (≥ 360px). |
 | `IF-UI-05` | `[Phase 2 / 3 - Planned]` | **Antarmuka Layanan Lanjutan:** Pada Phase 2 sistem menyediakan antarmuka pemilihan *Fast-Track*/paket langganan, status pembayaran, dan tampilan *service tier* (tanpa menampilkan `internal_priority`). Pada Phase 3 sistem menyediakan antarmuka *Pre-Ticket FAQ Assistant* di alur pra-tiket Customer serta panel *Admin Copilot* di halaman detail tiket Admin. |
 
@@ -348,7 +349,7 @@ Sistem Askan merupakan aplikasi web murni dan **tidak memiliki antarmuka perangk
 | `FR-AUTH-01` | `[Phase 1 - MVP]` | Sistem harus menyediakan fitur registrasi mandiri (*self-registration*) publik khusus bagi peran **Customer** menggunakan nama, alamat email unik, dan password. |
 | `FR-AUTH-02` | `[Phase 1 - MVP]` | Sistem harus mengirim tautan verifikasi email kepada Customer baru dan **melarang** Customer membuat tiket baru sebelum alamat email terverifikasi. |
 | `FR-AUTH-03` | `[Phase 1 - MVP]` | Sistem harus menyediakan fitur lupa password (*forgot password*) dan reset password berbasis token sekali pakai yang memiliki masa kedaluwarsa melalui email. |
-| `FR-AUTH-04` | `[Phase 1 - MVP]` | Sistem harus menyediakan halaman edit profil bagi Customer untuk memperbarui nama tampilan dan mengganti password (dengan verifikasi password saat ini). |
+| `FR-AUTH-04` | `[Phase 1 - MVP]` | Sistem harus menyediakan halaman edit profil bagi Customer maupun Admin untuk memperbarui nama tampilan dan mengganti password (dengan verifikasi password saat ini). Pengubahan alamat email dari antarmuka web dan penghapusan akun mandiri tidak disediakan pada Phase 1 (MVP). |
 | `FR-AUTH-05` | `[Phase 1 - MVP]` | Sistem **tidak boleh** menyediakan halaman atau rute registrasi (*signup*) publik untuk peran **Admin**. Setiap permintaan registrasi publik harus selalu menetapkan peran `customer` di sisi server tanpa mempercayai input klien. |
 | `FR-AUTH-06` | `[Phase 1 - MVP]` | Sistem harus menyediakan mekanisme *database seeder* dan/atau perintah Artisan CLI untuk membuat akun **Admin** tunggal menggunakan kredensial yang dikonfigurasi melalui *environment variable* atau input CLI interaktif (tanpa password hardcoded). |
 | `FR-AUTH-07` | `[Phase 1 - MVP]` | Sistem harus menggunakan satu halaman login terpusat (Email + Password) yang otomatis mengarahkan Admin ke Admin Dashboard (`/admin`) dan Customer ke Portal Customer, serta melindungi seluruh rute `/admin/*` dengan *middleware* otorisasi peran Admin (mengembalikan HTTP `403` untuk Customer). |
@@ -358,14 +359,14 @@ Sistem Askan merupakan aplikasi web murni dan **tidak memiliki antarmuka perangk
 
 | ID | Fase | Deskripsi Kebutuhan |
 | --- | --- | --- |
-| `FR-TKT-01` | `[Phase 1 - MVP]` | Sistem harus memungkinkan Customer terverifikasi untuk membuat tiket baru dengan atribut: **Kategori/Topik** (dari daftar kategori aktif Admin), **Subjek**, **Deskripsi awal**, dan **Lampiran** opsional. |
-| `FR-TKT-02` | `[Phase 1 - MVP]` | Sistem harus menghasilkan **ID referensi tiket unik** yang mudah dibaca manusia (mis. `ASK-0001`, berurutan tanpa duplikasi) secara otomatis saat tiket dibuat, dengan status awal `Open`. |
+| `FR-TKT-01` | `[Phase 1 - MVP]` | Sistem harus memungkinkan Customer terverifikasi untuk membuat tiket baru dengan atribut: **Kategori** (dari daftar kategori aktif Admin), **Subjek**, **Deskripsi awal** (disimpan sebagai **Message** pertama di thread tiket), dan **Lampiran** opsional. Apabila tidak ada kategori aktif, formulir menampilkan pesan ramah bahwa pengajuan tiket sementara belum tersedia. |
+| `FR-TKT-02` | `[Phase 1 - MVP]` | Sistem harus menghasilkan **ID referensi tiket unik** yang mudah dibaca manusia dari urutan `tickets.id` dengan format `ASK-` + minimal 4 digit *zero-padded* (`ASK-0001`..`ASK-9999`, meluas otomatis ke `ASK-10000` dst.), digunakan sebagai pengenal pada URL (`/tickets/ASK-0001`), dengan status awal `Open` (*gap* nomor akibat *rollback* transaksi atau *soft delete* spam diperbolehkan). |
 | `FR-TKT-03` | `[Phase 1 - MVP]` | Sistem harus menegakkan **privasi tiket ketat**: seorang Customer hanya dapat melihat, membalas, dan menutup tiket yang dibuat oleh dirinya sendiri. Akses ke ID tiket milik Customer lain harus ditolak dengan HTTP `403` atau `404` (anti-IDOR). |
 | `FR-TKT-04` | `[Phase 1 - MVP]` | Sistem harus menerapkan **kuota tiket aktif** sejak Phase 1 (MVP) dengan batas default **1 tiket aktif** untuk akun gratis. Nilai batas kuota harus disimpan secara *configurable* (per user/tier) agar siap diperluas pada Phase 2. |
 | `FR-TKT-05` | `[Phase 1 - MVP]` | Sistem harus menghitung seluruh tiket yang statusnya **bukan** `Closed`—yakni `Open`, `In Progress`, `Waiting for Customer`, dan **`Resolved`**—sebagai tiket aktif terhadap kuota tiket aktif Customer (tiket yang di-*soft delete* oleh Admin sebagai spam tidak dihitung sebagai aktif). |
 | `FR-TKT-06` | `[Phase 1 - MVP]` | Ketika kuota tiket aktif Customer penuh, sistem harus **mengunci** aksi pembuatan tiket baru baik di antarmuka web (UI) maupun melalui validasi sisi server, sambil tetap mengizinkan Customer membalas tiket aktifnya, mengonfirmasi penutupan tiket, dan membaca riwayat tiket lama (`Closed`). |
 | `FR-TKT-07` | `[Phase 1 - MVP]` | Sistem harus menetapkan **`internal_priority`** awal seluruh tiket baru sebagai `Normal`. Customer **tidak boleh** memilih atau mengubah `internal_priority`, dan nilai `internal_priority` (`Low`/`Normal`/`High`) **tidak boleh ditampilkan** pada Portal Customer maupun respons API Customer. Hanya Admin (dan otomatisasi Phase 2 untuk Fast-Track/Subscription) yang dapat mengubah nilai ini. |
-| `FR-TKT-08` | `[Phase 1 - MVP]` | Sistem harus mengelola 5 status tiket (`Open`, `In Progress`, `Waiting for Customer`, `Resolved`, `Closed`) dan membatasi perubahan manual ke `In Progress`, `Waiting for Customer`, atau `Resolved` hanya untuk peran **Admin**. |
+| `FR-TKT-08` | `[Phase 1 - MVP]` | Sistem harus mengelola 5 status tiket (`Open`, `In Progress`, `Waiting for Customer`, `Resolved`, `Closed`). Selama tiket belum `Closed`, hanya **Admin** yang dapat mengubah status secara manual di antara 4 status aktif (`Open`, `In Progress`, `Waiting for Customer`, `Resolved`), dan **Admin** juga berwenang menutup paksa tiket secara langsung ke `Closed`. |
 | `FR-TKT-09` | `[Phase 1 - MVP]` | Sistem harus menyediakan tombol **"Konfirmasi Selesai (Close)"** bagi Customer (khususnya ditonjolkan saat tiket berstatus `Resolved`, namun tersedia pada seluruh status aktif) untuk langsung mengubah status tiket menjadi `Closed` dan membebaskan kuota tiket aktifnya. |
 | `FR-TKT-10` | `[Phase 1 - MVP]` | Sistem harus melakukan transisi status otomatis ketika Customer mengirim balasan baru pada tiket: (a) dari `Waiting for Customer` → otomatis menjadi `In Progress`; (b) dari `Resolved` → otomatis kembali menjadi `Open`. |
 | `FR-TKT-11` | `[Phase 1 - MVP]` | Sistem harus menjalankan tugas terjadwal (*auto-close scheduler*) yang otomatis mengubah status tiket dari `Resolved` menjadi `Closed` apabila tidak ada balasan baru dari Customer selama **7 hari (168 jam)** sejak tiket ditandai `Resolved` (beserta pencatatan waktu penutupan otomatis). |
@@ -375,34 +376,34 @@ Sistem Askan merupakan aplikasi web murni dan **tidak memiliki antarmuka perangk
 
 | ID | Fase | Deskripsi Kebutuhan |
 | --- | --- | --- |
-| `FR-MSG-01` | `[Phase 1 - MVP]` | Sistem harus menyediakan thread percakapan asinkron (tanpa WebSocket *real-time*) pada setiap tiket yang menampilkan deskripsi awal dan seluruh balasan secara kronologis beserta identitas pengirim (`Customer` atau `Admin`) dan stempel waktu (*timestamp*). |
+| `FR-MSG-01` | `[Phase 1 - MVP]` | Sistem harus menyediakan thread percakapan asinkron (tanpa WebSocket *real-time*) pada setiap tiket yang menampilkan deskripsi awal (sebagai **Message** pertama) dan seluruh balasan secara kronologis beserta identitas pengirim (`Customer` atau `Admin`) dan stempel waktu (*timestamp*). Teks pesan wajib diisi pada setiap **Message** (tidak mengizinkan pesan lampiran kosong tanpa teks). |
 | `FR-MSG-02` | `[Phase 1 - MVP]` | Sistem harus mendukung format teks **Markdown dasar** (tebal, miring, daftar, tautan, blok kode) pada deskripsi tiket dan pesan balasan, dengan sanitasi HTML ketat di sisi server sebelum ditampilkan untuk mencegah serangan XSS. |
 | `FR-MSG-03` | `[Phase 1 - MVP]` | Sistem harus mendukung unggahan lampiran file pada pembuatan tiket baru maupun balasan pesan dengan batasan: format diizinkan **`JPG`, `PNG`, `WebP`, `PDF`, `TXT`, `ZIP`**; ukuran maksimal **5 MB per file**; dan maksimal **3 file per pesan**. Validasi ekstensi dan tipe MIME asli wajib dilakukan di sisi server. |
-| `FR-MSG-04` | `[Phase 1 - MVP]` | Sistem harus menyimpan seluruh file lampiran di penyimpanan privat (bukan URL publik langsung yang dapat ditebak) dengan nama file acak/UUID, dan menyajikannya hanya melalui endpoint unduhan terotorisasi yang memverifikasi hak akses pemilik tiket atau Admin (dengan header `Content-Disposition` aman). |
-| `FR-MSG-05` | `[Phase 1 - MVP]` | Sistem harus memberlakukan sifat pesan **append-only**: pesan yang telah berhasil dikirim ke dalam thread tiket tidak dapat diedit maupun dihapus oleh Customer demi menjaga keutuhan riwayat percakapan dan jejak audit. |
-| `FR-MSG-06` | `[Phase 1 - MVP]` | Sistem harus melacak status baca (*unread/read state*) secara terpisah untuk **Admin** dan **Customer** pada setiap tiket sehingga sistem dapat menandai tiket yang memiliki pesan baru sejak terakhir kali dibuka oleh masing-masing pihak. |
+| `FR-MSG-04` | `[Phase 1 - MVP]` | Sistem harus menyimpan seluruh file lampiran di penyimpanan privat (bukan URL publik langsung yang dapat ditebak) dengan nama file acak/UUID, dan menyajikannya hanya melalui endpoint terotorisasi yang memverifikasi hak akses pemilik tiket atau Admin (dengan header `Content-Disposition` aman). Lampiran gambar (`JPG`/`PNG`/`WebP`) ditampilkan sebagai preview di dalam thread lewat rute privat tersebut, sedangkan `PDF`/`TXT`/`ZIP` disajikan sebagai tautan unduhan. |
+| `FR-MSG-05` | `[Phase 1 - MVP]` | Sistem harus memberlakukan sifat pesan **append-only** untuk **semua pihak**: setiap **Message** yang telah berhasil dikirim ke dalam thread tiket tidak dapat diedit maupun dihapus baik oleh Customer maupun Admin demi menjaga keutuhan riwayat percakapan, konsistensi notifikasi, dan jejak audit. |
+| `FR-MSG-06` | `[Phase 1 - MVP]` | Sistem harus melacak status baca (*unread/read state*) secara terpisah untuk **Admin** dan **Customer** pada setiap tiket: tiket ditandai *unread* saat tiket baru dibuat (untuk Admin) atau saat pihak lawan mengirim pesan baru, dan otomatis kembali *read* begitu halaman detail tiket dibuka (tanpa tombol *mark as unread* pada MVP). |
 
 #### 3.2.4 Notifikasi
 
 | ID | Fase | Deskripsi Kebutuhan |
 | --- | --- | --- |
 | `FR-NTF-01` | `[Phase 1 - MVP]` | Sistem harus menampilkan indikator pesan belum dibaca (*unread badge*) pada daftar tiket di Portal Customer dan Admin Dashboard berdasarkan status baca (`FR-MSG-06`). |
-| `FR-NTF-02` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron (melalui Queue) kepada **Admin** ketika tiket baru berhasil dibuat, memuat ID tiket, kategori, subjek, nama Customer, dan tautan langsung ke detail tiket Admin. |
-| `FR-NTF-03` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron kepada **Admin** ketika Customer mengirim balasan baru pada tiket (termasuk saat balasan memicu transisi otomatis dari `Waiting for Customer` atau `Resolved`). |
-| `FR-NTF-04` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron kepada **Customer** ketika Admin mengirim balasan baru pada tiket miliknya (tanpa pernah menyertakan isi *Internal Notes*). |
-| `FR-NTF-05` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron kepada **Customer** ketika status tiket berubah menjadi `Resolved` (memuat ajakan menekan tombol "Konfirmasi Selesai" serta informasi *auto-close* 7 hari) atau `Closed` (baik ditutup manual oleh Customer maupun otomatis oleh sistem). |
+| `FR-NTF-02` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron (melalui Queue) kepada **Admin** ketika tiket baru berhasil dibuat dalam format info singkat (ID tiket, kategori, subjek, nama Customer, dan tombol tautan langsung ke detail tiket Admin, tanpa menyertakan isi pesan demi privasi). |
+| `FR-NTF-03` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron kepada **Admin** (format info singkat + tombol tautan tanpa isi pesan) ketika Customer mengirim balasan baru pada tiket (termasuk saat balasan memicu transisi otomatis dari `Waiting for Customer` atau `Resolved`), dengan jeda (*cooldown*) **5 menit per tiket** untuk balasan beruntun selama Admin belum membuka tiket (jeda langsung di-reset saat tiket dibuka). |
+| `FR-NTF-04` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron kepada **Customer** (format info singkat + tombol tautan tanpa isi pesan dan tanpa pernah menyertakan *Internal Notes*) ketika Admin mengirim balasan baru pada tiket miliknya, dengan jeda (*cooldown*) **5 menit per tiket** untuk balasan beruntun selama Customer belum membuka tiket (jeda langsung di-reset saat tiket dibuka). |
+| `FR-NTF-05` | `[Phase 1 - MVP]` | Sistem harus mengirim email notifikasi asinkron kepada **Customer** ketika status tiket berubah menjadi `Resolved` (memuat ajakan menekan tombol "Konfirmasi Selesai" serta informasi *auto-close* 7 hari) atau `Closed` (baik ditutup manual oleh Customer, ditutup paksa oleh Admin, maupun otomatis oleh sistem). |
 
 #### 3.2.5 Dashboard & Moderasi Admin
 
 | ID | Fase | Deskripsi Kebutuhan |
 | --- | --- | --- |
 | `FR-ADM-01` | `[Phase 1 - MVP]` | Sistem harus menampilkan kartu ringkasan metrik pada Admin Dashboard yang mencakup jumlah tiket berstatus `Open`, `In Progress`, `Waiting for Customer`, serta daftar/jumlah tiket yang menunggu balasan Admin (*Needs Response*, yaitu tiket `Open`/`In Progress` dengan pesan terakhir dari Customer atau belum pernah dibalas Admin). |
-| `FR-ADM-02` | `[Phase 1 - MVP]` | Sistem harus menyediakan tabel manajemen antrean tiket dengan fitur **filter** (berdasarkan status, kategori, dan `internal_priority`), **pencarian** (berdasarkan ID tiket, subjek, nama Customer, atau email Customer), dan **pengurutan default** berdasarkan `internal_priority` tertinggi (`High` → `Normal` → `Low`), lalu waktu tunggu terlama / aktivitas terbaru. |
-| `FR-ADM-03` | `[Phase 1 - MVP]` | Sistem harus menyediakan kontrol pada halaman detail tiket Admin untuk mengirim balasan (dengan lampiran opsional), mengubah status tiket (sesuai aturan `FR-TKT-08` & `FR-TKT-12`), mengubah `internal_priority` (`Low`/`Normal`/`High`), dan memindahkan Kategori/Topik tiket. |
-| `FR-ADM-04` | `[Phase 1 - MVP]` | Sistem harus menyediakan fitur **Internal Notes** pada halaman detail tiket yang hanya dapat dibuat dan dibaca oleh Admin. Sistem wajib memastikan isi *Internal Notes* tidak pernah ditampilkan pada Portal Customer, tidak pernah masuk ke email Customer, dan tidak terekspos pada endpoint Customer (termasuk REST API Phase 2). |
-| `FR-ADM-05` | `[Phase 1 - MVP]` | Sistem harus menyediakan fitur *soft delete* pada tiket bagi Admin untuk menangani tiket spam/tidak relevan; tiket yang di-*soft delete* disembunyikan dari Portal Customer dan antrean aktif Admin serta membebaskan kuota aktif Customer, namun tetap tersimpan sebagai arsip di basis data. |
-| `FR-ADM-06` | `[Phase 1 - MVP]` | Sistem harus menyediakan halaman manajemen master (CRUD) **Kategori/Topik** tiket (nama, slug, deskripsi singkat, status aktif/nonaktif). Kategori yang masih dirujuk oleh tiket lama tidak boleh dihapus secara permanen (*hard delete*), melainkan dinonaktifkan agar tidak muncul di formulir tiket baru. |
-| `FR-ADM-07` | `[Phase 1 - MVP]` | Sistem harus menyediakan halaman daftar **Customer** bagi Admin yang menampilkan profil ringkas, jumlah tiket aktif/kuota, tautan ke seluruh riwayat tiket Customer tersebut, serta aksi **suspend / unsuspend** akun tanpa menghapus riwayat tiket lamanya. |
+| `FR-ADM-02` | `[Phase 1 - MVP]` | Sistem harus menyediakan tabel manajemen antrean tiket yang secara default **hanya menampilkan tiket aktif** (dengan tab/filter terpisah untuk `Closed` dan `Spam`), dilengkapi **filter** (status, kategori, `internal_priority`), **pencarian** (ID tiket, subjek, nama Customer, atau email Customer), dan **pengurutan default** berdasarkan `internal_priority` tertinggi (`High` → `Normal` → `Low`), lalu **waktu tunggu terlama (FIFO berdasarkan `last_message_at` paling lama)**. |
+| `FR-ADM-03` | `[Phase 1 - MVP]` | Sistem harus menyediakan kontrol pada halaman detail tiket Admin untuk mengirim balasan (dengan lampiran opsional serta pilihan target status langsung dalam 1 kali kirim — bawaan otomatis `Open` → `In Progress`, status aktif lain tetap kecuali diganti), mengubah status bebas di antara 4 status aktif atau menutup paksa ke `Closed` (sesuai `FR-TKT-08` & `FR-TKT-12`), mengubah `internal_priority` (`Low`/`Normal`/`High`), dan memindahkan Kategori tiket. |
+| `FR-ADM-04` | `[Phase 1 - MVP]` | Sistem harus menyediakan fitur **Internal Notes** pada halaman detail tiket yang dapat dibuat, dibaca, **diedit, dan dihapus** secara eksklusif oleh Admin. Sistem wajib memastikan isi *Internal Notes* tidak pernah ditampilkan pada Portal Customer, tidak pernah masuk ke email Customer, dan tidak terekspos pada endpoint Customer (termasuk REST API Phase 2). |
+| `FR-ADM-05` | `[Phase 1 - MVP]` | Sistem harus menyediakan fitur *soft delete* pada tiket bagi Admin untuk menangani tiket spam/tidak relevan beserta tombol **Restore** pada tab/filter Spam; tiket yang di-*soft delete* disembunyikan dari Portal Customer dan antrean aktif Admin serta membebaskan kuota aktif Customer, namun tetap tersimpan sebagai arsip di basis data. |
+| `FR-ADM-06` | `[Phase 1 - MVP]` | Sistem harus menyediakan halaman manajemen master (CRUD) **Kategori** tiket (nama, slug, deskripsi singkat, status aktif/nonaktif) beserta 3 kategori bawaan saat instalasi awal (*Pertanyaan Umum*, *Laporan Bug*, *Permintaan Fitur*). Kategori yang masih dirujuk oleh tiket lama tidak boleh dihapus secara permanen (*hard delete*), melainkan dinonaktifkan agar tidak muncul di formulir tiket baru. |
+| `FR-ADM-07` | `[Phase 1 - MVP]` | Sistem harus menyediakan halaman daftar **Customer** bagi Admin yang menampilkan profil ringkas, jumlah tiket aktif/kuota, tautan ke seluruh riwayat tiket Customer tersebut, serta aksi **suspend / unsuspend** akun tanpa menghapus riwayat tiket lamanya. Saat Customer di-*suspend*, tiket aktifnya dibiarkan pada status terakhir (ditandai lencana *Suspended* di tampilan Admin) dan tanpa pengiriman email pemberitahuan suspend pada MVP. |
 
 #### 3.2.6 REST API
 
@@ -468,7 +469,7 @@ Sistem Askan merupakan aplikasi web murni dan **tidak memiliki antarmuka perangk
 
 | ID | Fase | Deskripsi Kebutuhan |
 | --- | --- | --- |
-| `NFR-USE-01` | `[Phase 1 - MVP]` | Antarmuka pengguna utama, label formulir, status kuota, dan pesan galat validasi harus disajikan dalam **Bahasa Indonesia** yang jelas dan ringkas (dengan istilah teknis standar seperti *Open*, *In Progress*, *Resolved*, *Closed* tetap konsisten). |
+| `NFR-USE-01` | `[Phase 1 - MVP]` | Antarmuka pengguna utama, label formulir, status kuota, dan pesan galat validasi harus disajikan dalam **Bahasa Indonesia** yang jelas dan ringkas (dengan istilah teknis standar seperti *Open*, *In Progress*, *Waiting for Customer*, *Resolved*, *Closed* tetap konsisten) serta menggunakan zona waktu standar **WIB (`Asia/Jakarta`)** pada tampilan web maupun email. |
 | `NFR-USE-02` | `[Phase 1 - MVP]` | Ketika aksi pengguna diblokir (mis. email belum terverifikasi, kuota tiket aktif penuh, format/ukuran lampiran ditolak, atau tiket sudah `Closed`), sistem harus menampilkan alasan yang eksplisit beserta langkah yang bisa dilakukan pengguna selanjutnya. |
 | `NFR-USE-03` | `[Phase 1 - MVP]` | Elemen antarmuka harus mengikuti praktik aksesibilitas web dasar: struktur HTML semantik, label formulir eksplisit (`<label>`), kontras teks yang memadai, serta navigasi keyboard standar pada form utama. |
 
@@ -490,9 +491,9 @@ Askan beroperasi terutama untuk pengguna di Indonesia dan mengikuti prinsip dasa
 ### 3.5 Design and Implementation Constraints
 
 1. **Technology Stack (MVP):**
-   - **Backend:** Laravel PHP (PHP 8.2+).
-   - **Frontend:** Blade templates + Tailwind CSS (opsional Alpine.js atau Livewire bila dibutuhkan untuk interaktivitas ringan seperti preview lampiran/filter).
-   - **Database:** MySQL 8.0+ atau PostgreSQL 15+.
+   - **Backend:** Laravel PHP (PHP 8.3+, Laravel 13; autentikasi tipis bawaan Laravel tanpa starter kit berat).
+   - **Frontend:** Blade templates + Tailwind CSS v4 + Alpine.js ringan (tanpa Livewire).
+   - **Database:** Target produksi **PostgreSQL 15+** dengan migrasi Eloquent standar yang tetap portabel ke MySQL 8.0+ dan dapat dijalankan pada SQLite untuk *automated test* lokal.
    - **Asynchronous Processing:** Laravel Queue (database driver cukup untuk skala awal MVP, dapat ditingkatkan ke Redis bila beban tumbuh) dan Laravel Scheduler via cron.
 2. **Pemisahan Lapisan Logika (Maintainability & Reusability):** Operasi bisnis inti (membuat tiket dengan cek kuota, mengirim balasan + auto-transisi status, menutup tiket, menghitung kuota) harus ditempatkan pada *Service/Action class* yang terpisah dari *Controller*, sehingga dapat digunakan ulang langsung oleh REST API pada Phase 2.
 3. **Pola Adapter untuk Ekstensi Eksternal:** Integrasi Payment Gateway (Phase 2) dan LLM Provider (Phase 3) wajib menggunakan kontrak (*interface/adapter*) yang diikat melalui Laravel Service Container.
@@ -549,9 +550,9 @@ Bagian ini berlaku untuk **Phase 3 (Planned — Integrasi AI Hybrid)** sebagai b
 
 | ID Requirement | Kategori | Fase | Prioritas | Metode Verifikasi | Ringkasan Kriteria Uji |
 | --- | --- | --- | --- | --- | --- |
-| `IF-UI-01` | Interface (UI) | Phase 1 | Must | `T-UAT`, `T-AUTO` | Halaman login terpusat, signup Customer, verifikasi, & reset password tampil dan berfungsi benar. |
+| `IF-UI-01` | Interface (UI) | Phase 1 | Must | `T-UAT`, `T-AUTO` | Halaman depan (`/`) ringkas, login terpusat, signup Customer, verifikasi, & reset password tampil dan berfungsi benar. |
 | `IF-UI-02` | Interface (UI) | Phase 1 | Must | `T-UAT` | Portal Customer menampilkan indikator kuota `X / Y`, penguncian form saat penuh, thread, dan tombol Konfirmasi Selesai. |
-| `IF-UI-03` | Interface (UI) | Phase 1 | Must | `T-UAT` | Admin Dashboard menampilkan kartu metrik, antrean filter/search, detail tiket + Internal Notes, CRUD kategori, & daftar Customer. |
+| `IF-UI-03` | Interface (UI) | Phase 1 | Must | `T-UAT` | Admin Dashboard menampilkan kartu metrik, antrean aktif + tab Closed/Spam (Restore), form balas + status, Internal Notes, CRUD kategori, & daftar Customer. |
 | `IF-UI-04` | Interface (UI) | Phase 1 | Must | `T-UAT` | Seluruh halaman utama usable pada viewport desktop (≥ 1024px) dan mobile (≥ 360px) tanpa overflow mengganggu. |
 | `IF-UI-05` | Interface (UI) | Phase 2–3 | Planned | `T-UAT` | UI paket/Fast-Track (Phase 2) dan FAQ Assistant/Copilot (Phase 3) tersedia tanpa mengekspos `internal_priority`. |
 | `IF-SW-01` | Interface (SW) | Phase 1 | Must | `T-AUTO` | Migrasi berjalan bersih di MySQL 8+/PostgreSQL 15+ dari database kosong. |
@@ -579,7 +580,7 @@ Bagian ini berlaku untuk **Phase 3 (Planned — Integrasi AI Hybrid)** sebagai b
 | `FR-TKT-05` | Ticket | Phase 1 | Must | `T-AUTO` | Tiket `Open`, `In Progress`, `Waiting for Customer`, & `Resolved` semuanya terhitung aktif; `Closed` dan *soft-deleted* tidak terhitung aktif. |
 | `FR-TKT-06` | Ticket | Phase 1 | Must | `T-AUTO`, `T-UAT` | Saat kuota penuh, pembuatan tiket baru ditolak di UI & HTTP POST, namun balas tiket aktif & baca riwayat tetap berhasil. |
 | `FR-TKT-07` | Ticket | Phase 1 | Must | `T-SEC`, `T-AUTO` | Prioritas awal selalu `Normal`, input prioritas dari Customer diabaikan, dan label `internal_priority` tidak muncul di tampilan Customer. |
-| `FR-TKT-08` | Ticket | Phase 1 | Must | `T-SEC`, `T-AUTO` | Hanya Admin yang dapat mengubah status secara manual ke `In Progress`, `Waiting for Customer`, atau `Resolved`. |
+| `FR-TKT-08` | Ticket | Phase 1 | Must | `T-SEC`, `T-AUTO` | Hanya Admin yang dapat berpindah manual antar 4 status aktif atau menutup paksa ke `Closed`. |
 | `FR-TKT-09` | Ticket | Phase 1 | Must | `T-AUTO`, `T-UAT` | Customer dapat menekan "Konfirmasi Selesai (Close)" pada tiket aktif dan kuota langsung bebas kembali. |
 | `FR-TKT-10` | Ticket | Phase 1 | Must | `T-AUTO` | Balasan Customer pada `Waiting for Customer` → `In Progress`; balasan pada `Resolved` → `Open`. |
 | `FR-TKT-11` | Ticket | Phase 1 | Must | `T-AUTO` | Tiket `Resolved` tanpa balasan Customer selama ≥ 168 jam otomatis berubah menjadi `Closed`; tiket < 168 jam atau sudah dibalas tetap tidak tertutup. |
@@ -588,18 +589,18 @@ Bagian ini berlaku untuk **Phase 3 (Planned — Integrasi AI Hybrid)** sebagai b
 | `FR-MSG-02` | Message | Phase 1 | Must | `T-SEC`, `T-AUTO` | Markdown ter-render rapi sementara tag `<script>` / event handler berbahaya dibersihkan. |
 | `FR-MSG-03` | Message | Phase 1 | Must | `T-AUTO` | Validasi menolak > 3 file, ukuran > 5 MB, atau MIME/ekstensi di luar `JPG/PNG/WebP/PDF/TXT/ZIP`. |
 | `FR-MSG-04` | Message | Phase 1 | Must | `T-SEC` | Unduhan lampiran oleh user tak berhak ditolak; file tidak bisa diakses via URL `/storage/...` publik. |
-| `FR-MSG-05` | Message | Phase 1 | Must | `T-SEC` | Tidak ada endpoint edit/hapus pesan bagi Customer; riwayat pesan bersifat *append-only*. |
+| `FR-MSG-05` | Message | Phase 1 | Must | `T-SEC` | Tidak ada endpoint edit/hapus **Message** bagi Customer maupun Admin; riwayat pesan bersifat *append-only*. |
 | `FR-MSG-06` | Message | Phase 1 | Must | `T-AUTO` | Status *unread* terupdate saat pesan baru masuk dan kembali *read* saat dibuka pihak terkait. |
 | `FR-NTF-01` | Notification | Phase 1 | Must | `T-UAT` | *Unread badge* akurat di daftar tiket Customer dan Admin. |
-| `FR-NTF-02` | Notification | Phase 1 | Must | `T-AUTO` | Job email dikirim ke Admin saat tiket baru dibuat. |
-| `FR-NTF-03` | Notification | Phase 1 | Must | `T-AUTO` | Job email dikirim ke Admin saat Customer membalas tiket. |
-| `FR-NTF-04` | Notification | Phase 1 | Must | `T-AUTO` | Job email dikirim ke Customer saat Admin membalas (tanpa *Internal Notes*). |
-| `FR-NTF-05` | Notification | Phase 1 | Must | `T-AUTO` | Job email dikirim ke Customer saat status berubah menjadi `Resolved` atau `Closed`. |
+| `FR-NTF-02` | Notification | Phase 1 | Must | `T-AUTO` | Job email ringkas (tanpa isi pesan) dikirim ke Admin saat tiket baru dibuat. |
+| `FR-NTF-03` | Notification | Phase 1 | Must | `T-AUTO` | Job email ringkas dikirim ke Admin saat Customer membalas, menghormati *cooldown* 5 menit (reset saat tiket dibuka). |
+| `FR-NTF-04` | Notification | Phase 1 | Must | `T-AUTO` | Job email ringkas dikirim ke Customer saat Admin membalas (tanpa isi pesan & *Internal Notes*), menghormati *cooldown* 5 menit. |
+| `FR-NTF-05` | Notification | Phase 1 | Must | `T-AUTO` | Job email dikirim ke Customer saat status berubah menjadi `Resolved` atau `Closed` (oleh Customer, Admin, atau auto-close). |
 | `FR-ADM-01` | Admin | Phase 1 | Must | `T-AUTO`, `T-UAT` | Kartu metrik dan daftar *Needs Response* menghitung jumlah tiket dengan benar. |
-| `FR-ADM-02` | Admin | Phase 1 | Must | `T-AUTO`, `T-UAT` | Filter, pencarian (ID/subjek/nama/email), dan pengurutan default triase berjalan akurat. |
-| `FR-ADM-03` | Admin | Phase 1 | Must | `T-AUTO`, `T-UAT` | Admin dapat membalas serta mengubah status, `internal_priority`, dan kategori tiket. |
-| `FR-ADM-04` | Admin | Phase 1 | Must | `T-SEC`, `T-AUTO` | *Internal Notes* tersimpan & tampil di Admin, namun 0% muncul di HTML/JSON/email Customer. |
-| `FR-ADM-05` | Admin | Phase 1 | Must | `T-AUTO` | *Soft delete* spam menyembunyikan tiket dari antrean aktif & Customer, namun data tetap ada di DB. |
+| `FR-ADM-02` | Admin | Phase 1 | Must | `T-AUTO`, `T-UAT` | Default antrean hanya tiket aktif, urut prioritas tertinggi lalu FIFO (`last_message_at` terlama); tab Closed/Spam & filter/search akurat. |
+| `FR-ADM-03` | Admin | Phase 1 | Must | `T-AUTO`, `T-UAT` | Form balas Admin mendukung pilih target status 1 klik (default `Open` → `In Progress`), ubah status/tutup paksa `Closed`, prioritas internal, & kategori. |
+| `FR-ADM-04` | Admin | Phase 1 | Must | `T-SEC`, `T-AUTO` | *Internal Notes* dapat dibuat/diedit/dihapus oleh Admin, dan 0% muncul di HTML/JSON/email Customer. |
+| `FR-ADM-05` | Admin | Phase 1 | Must | `T-AUTO` | *Soft delete* spam menyembunyikan tiket & membebaskan kuota, serta tombol *Restore* di tab Spam mengembalikannya dengan benar. |
 | `FR-ADM-06` | Admin | Phase 1 | Must | `T-AUTO` | CRUD kategori berjalan; kategori nonaktif hilang dari form tiket baru sementara tiket lama tetap utuh. |
 | `FR-ADM-07` | Admin | Phase 1 | Must | `T-AUTO`, `T-UAT` | Admin dapat melihat riwayat tiket Customer dan melakukan *suspend/unsuspend* tanpa menghapus tiket lama. |
 | `FR-API-01` | REST API | Phase 2 | Planned | `T-AUTO` | Endpoint `/api/v1/` tersedia dan sesuai spesifikasi OpenAPI saat Phase 2 dibangun. |
@@ -650,8 +651,8 @@ Bagian ini berlaku untuk **Phase 3 (Planned — Integrasi AI Hybrid)** sebagai b
 | --- | --- |
 | `users` | `id`, `name`, `email` (unique), `email_verified_at`, `password`, `role` (`customer`/`admin`), `is_suspended`, `suspended_at`, `active_ticket_quota` (default `1`), `timestamps`. |
 | `categories` | `id`, `name`, `slug` (unique), `description`, `is_active`, `sort_order`, `timestamps`. |
-| `tickets` | `id`, `ticket_code` (unique, mis. `ASK-0001`), `user_id` (FK), `category_id` (FK), `subject`, `status` (`open`/`in_progress`/`waiting_for_customer`/`resolved`/`closed`), `internal_priority` (`low`/`normal`/`high`, default `normal`), `service_tier` (default `standard` — *hook* Phase 2), `resolved_at`, `closed_at`, `closed_by_type` (`customer`/`system`), `admin_last_read_at`, `customer_last_read_at`, `last_message_at`, `last_message_by_role`, `deleted_at` (*soft delete*), `timestamps`. |
-| `ticket_messages` | `id`, `ticket_id` (FK), `user_id` (FK), `sender_role` (`customer`/`admin`), `body` (Markdown), `timestamps` (*append-only* untuk Customer). |
+| `tickets` | `id`, `ticket_code` (unique, mis. `ASK-0001`), `user_id` (FK), `category_id` (FK), `subject`, `status` (`open`/`in_progress`/`waiting_for_customer`/`resolved`/`closed`), `internal_priority` (`low`/`normal`/`high`, default `normal`), `service_tier` (default `standard` — *hook* Phase 2), `resolved_at`, `closed_at`, `closed_by_type` (`customer`/`admin`/`system`), `admin_last_read_at`, `customer_last_read_at`, `last_message_at`, `last_message_by_role`, `deleted_at` (*soft delete*), `timestamps`. |
+| `ticket_messages` | `id`, `ticket_id` (FK), `user_id` (FK), `sender_role` (`customer`/`admin`), `body` (Markdown wajib isi), `timestamps` (*append-only* untuk Customer & Admin; deskripsi awal disimpan sebagai pesan pertama). |
 | `ticket_attachments` | `id`, `ticket_message_id` (FK), `original_name`, `storage_path` (UUID/privat), `mime_type`, `size_bytes`, `timestamps`. |
 | `ticket_internal_notes` | `id`, `ticket_id` (FK), `admin_id` (FK), `body`, `timestamps` (eksklusif Admin). |
 
@@ -673,14 +674,14 @@ Ringkasan 21 keputusan yang disepakati sebagai dasar penyusunan SRS ini:
 | Identitas & Bahasa | Nama produk **Askan**, SRS berbahasa Indonesia (istilah teknis Inggris), disimpan di `SRS.md`. |
 | Struktur Fase | Satu dokumen SRS: Phase 1 (MVP) rinci & *testable*; Phase 2 (REST API & Payment) dan Phase 3 (AI Hybrid) tingkat konseptual. |
 | Autentikasi & Admin | Hanya Customer yang punya signup publik; Admin tunggal dibuat via seeder/CLI; login terpusat Email + Password (verifikasi email & reset password, tanpa *social login* di MVP). |
-| Privasi & Model Thread | Semua tiket privat; thread percakapan asinkron (tanpa WebSocket); Markdown tersanitasi; lampiran maks 5 MB/file & 3 file/pesan (`JPG/PNG/WebP/PDF/TXT/ZIP`, penyimpanan privat); pesan *append-only*. |
+| Privasi & Model Thread | Semua tiket privat; deskripsi awal = **Message** pertama; thread percakapan asinkron (tanpa WebSocket); Markdown tersanitasi; teks wajib diisi; lampiran maks 5 MB/file & 3 file/pesan (`JPG/PNG/WebP/PDF/TXT/ZIP`, penyimpanan privat, gambar tampil sebagai preview); **Message** *append-only* untuk Customer & Admin. |
 | Prioritas vs Service Tier | `internal_priority` (`Low`/`Normal`/`High`) dikontrol penuh Admin/sistem dan tersembunyi dari Customer; sisi Customer hanya melihat `service_tier` (`Standard` / `Priority / Fast-Track`) mulai Phase 2. |
 | Kuota Tiket Aktif | Diterapkan sejak MVP: default gratis maks **1 tiket aktif** (nilai *configurable* per user/tier); status `Resolved` **masih dihitung aktif** sampai `Closed`. |
-| Siklus Hidup 5 Status | `Open`, `In Progress`, `Waiting for Customer`, `Resolved`, `Closed`. Balasan Customer pada `Waiting for Customer` → `In Progress`, pada `Resolved` → `Open`. Tombol "Konfirmasi Selesai (Close)" bagi Customer. Auto-close `Resolved` setelah **7 hari** tanpa balasan. `Closed` bersifat *read-only* tanpa *reopen*. |
-| Moderasi & Audit | Customer tidak bisa menghapus tiket; Admin dapat melakukan *soft delete* tiket spam dan *suspend/unsuspend* akun tanpa menghapus riwayat tiket lama. |
-| Notifikasi | *Unread badge* di web + email asinkron via Queue untuk 4 pemicu (tiket baru → Admin, balasan Customer → Admin, balasan Admin → Customer, status `Resolved`/`Closed` → Customer). |
-| Dashboard Admin | Kartu metrik + *Needs Response*, filter/pencarian/urutan triase, *Internal Notes* privat, CRUD Kategori, dan manajemen Customer. |
+| Siklus Hidup 5 Status | `Open`, `In Progress`, `Waiting for Customer`, `Resolved`, `Closed`. Admin bebas berpindah antar 4 status aktif & bisa tutup paksa `Closed` (form balas menyertakan pilih status 1 klik, default `Open` → `In Progress`). Balasan Customer pada `Waiting for Customer` → `In Progress`, pada `Resolved` → `Open`. Tombol "Konfirmasi Selesai (Close)" bagi Customer. Auto-close `Resolved` setelah **7 hari** tanpa balasan. `Closed` bersifat *read-only* tanpa *reopen*. |
+| Moderasi & Audit | Customer tidak bisa menghapus tiket; Admin dapat *soft delete* & *restore* tiket spam, serta *suspend/unsuspend* akun tanpa menghapus riwayat tiket (tiket aktif tetap di status terakhir, tanpa email suspend di MVP). |
+| Notifikasi | *Unread badge* otomatis hilang saat detail dibuka + email asinkron via Queue format info singkat tanpa isi pesan untuk 4 pemicu dengan jeda *cooldown* 5 menit per tiket (reset saat dibuka). |
+| Dashboard Admin | Kartu metrik + *Needs Response*, default hanya tiket aktif urut prioritas tertinggi lalu FIFO (`last_message_at` terlama), tab terpisah `Closed` & `Spam` (*Restore*), *Internal Notes* privat (bisa edit/hapus), CRUD Kategori (3 kategori bawaan), dan manajemen Customer. |
 | REST API (Phase 2) | Laravel Sanctum `/api/v1/` untuk klien eksternal/embed widget, prioritas paritas alur Customer dengan *shared service layer*. |
 | Payment (Phase 2) | Gabungan **Pay-per-Ticket Fast-Track** + **Tiered Subscription** (kuota tiket aktif & prioritas); *Payment Gateway Adapter* fokus awal Indonesia (Midtrans/Xendit); target SLA berbasis jam operasional tanpa *auto-refund*; *graceful downgrade*. |
 | AI Hybrid (Phase 3) | **Pre-Ticket FAQ Assistant** (khusus dari KB publik, zero leakage dari tiket privat) + **Admin Copilot** (ringkasan, saran kategori, draf balasan HITL tanpa kirim otomatis). |
-| Stack & NFR | Laravel PHP 8.2+, Blade + Tailwind CSS, MySQL 8+/PostgreSQL 15+, p95 < 2 detik, availability 99% (*best-effort*), HTTPS, OWASP, *rate limiting*, backup DB harian. |
+| Stack & NFR | Laravel 13 (PHP 8.3+), Blade + Tailwind CSS v4 + Alpine.js ringan (tanpa Livewire/starter kit berat), target produksi PostgreSQL 15+ (test lokal SQLite), zona waktu WIB (`Asia/Jakarta`), halaman depan `/` ringkas, p95 < 2 detik, availability 99% (*best-effort*), HTTPS, OWASP, *rate limiting*, backup DB harian. |

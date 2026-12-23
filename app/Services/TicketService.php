@@ -11,6 +11,8 @@ use App\Models\Category;
 use App\Models\Ticket;
 use App\Models\TicketMessage;
 use App\Models\User;
+use Carbon\CarbonInterface;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -166,5 +168,135 @@ class TicketService
                 'closed_at' => $now,
                 'updated_at' => $now,
             ]);
+    }
+
+    public function postAdminReply(
+        Ticket $ticket,
+        User $admin,
+        string $body,
+        ?TicketStatus $targetStatus = null,
+    ): TicketMessage {
+        if (! $admin->isAdmin()) {
+            throw new AuthorizationException('Hanya Admin yang dapat mengirim balasan ini.');
+        }
+
+        $trimmedBody = trim($body);
+        if ($trimmedBody === '') {
+            throw ValidationException::withMessages([
+                'body' => 'Isi balasan Message wajib diisi.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($ticket, $admin, $trimmedBody, $targetStatus): TicketMessage {
+            $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+
+            if ($lockedTicket->status === TicketStatus::Closed) {
+                throw ValidationException::withMessages([
+                    'status' => 'Ticket ini sudah berstatus Closed dan bersifat read-only. Balasan baru tidak dapat ditambahkan.',
+                ]);
+            }
+
+            $now = now();
+            $nextStatus = $targetStatus ?? (
+                $lockedTicket->status === TicketStatus::Open
+                    ? TicketStatus::InProgress
+                    : $lockedTicket->status
+            );
+
+            $updates = array_merge(
+                $this->statusTransitionAttributes($lockedTicket, $nextStatus, $now),
+                [
+                    'last_message_at' => $now,
+                    'last_message_by_role' => UserRole::Admin,
+                    'admin_last_read_at' => $now,
+                ],
+            );
+
+            $message = $lockedTicket->messages()->create([
+                'user_id' => $admin->id,
+                'sender_role' => UserRole::Admin,
+                'body' => $trimmedBody,
+            ]);
+
+            $lockedTicket->forceFill($updates)->save();
+
+            return $message;
+        });
+    }
+
+    /**
+     * @param  array{status?: TicketStatus|string|null, internal_priority?: InternalPriority|string|null, category_id?: int|string|null}  $attributes
+     */
+    public function updateByAdmin(Ticket $ticket, User $admin, array $attributes): Ticket
+    {
+        if (! $admin->isAdmin()) {
+            throw new AuthorizationException('Hanya Admin yang dapat memperbarui Ticket ini.');
+        }
+
+        return DB::transaction(function () use ($ticket, $attributes): Ticket {
+            $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            $now = now();
+            $updates = [];
+
+            if (array_key_exists('status', $attributes) && $attributes['status'] !== null) {
+                if ($lockedTicket->status === TicketStatus::Closed) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Ticket ini sudah berstatus Closed dan bersifat read-only. Status tidak dapat diubah lagi.',
+                    ]);
+                }
+
+                $nextStatus = $attributes['status'] instanceof TicketStatus
+                    ? $attributes['status']
+                    : TicketStatus::from($attributes['status']);
+
+                $updates = array_merge($updates, $this->statusTransitionAttributes($lockedTicket, $nextStatus, $now));
+            }
+
+            if (array_key_exists('internal_priority', $attributes) && $attributes['internal_priority'] !== null) {
+                $updates['internal_priority'] = $attributes['internal_priority'] instanceof InternalPriority
+                    ? $attributes['internal_priority']
+                    : InternalPriority::from($attributes['internal_priority']);
+            }
+
+            if (array_key_exists('category_id', $attributes) && $attributes['category_id'] !== null) {
+                $categoryId = (int) $attributes['category_id'];
+                if ($categoryId !== $lockedTicket->category_id) {
+                    $category = Category::query()->active()->find($categoryId);
+                    if (! $category) {
+                        throw ValidationException::withMessages([
+                            'category_id' => 'Kategori yang dipilih tidak tersedia atau sudah dinonaktifkan.',
+                        ]);
+                    }
+                    $updates['category_id'] = $category->id;
+                }
+            }
+
+            if ($updates !== []) {
+                $lockedTicket->forceFill($updates)->save();
+            }
+
+            return $lockedTicket;
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function statusTransitionAttributes(Ticket $ticket, TicketStatus $nextStatus, CarbonInterface $now): array
+    {
+        $attributes = ['status' => $nextStatus];
+
+        if ($nextStatus === TicketStatus::Resolved) {
+            if ($ticket->status !== TicketStatus::Resolved || $ticket->resolved_at === null) {
+                $attributes['resolved_at'] = $now;
+            }
+        } elseif ($nextStatus === TicketStatus::Closed) {
+            $attributes['closed_at'] = $now;
+            $attributes['closed_by_type'] = ClosedByType::Admin;
+        } elseif ($ticket->resolved_at !== null) {
+            $attributes['resolved_at'] = null;
+        }
+
+        return $attributes;
     }
 }

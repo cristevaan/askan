@@ -105,4 +105,40 @@ class TicketController extends Controller
             'renderedMessages' => $renderedMessages,
         ]);
     }
+
+    public function storeMessage(Request $request, Ticket $ticket): RedirectResponse
+    {
+        Gate::authorize('reply', $ticket);
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:10000'],
+        ], [
+            'body.required' => 'Isi balasan Message wajib diisi.',
+            'body.max' => 'Isi balasan Message maksimal 10.000 karakter.',
+        ]);
+
+        $this->ticketService->postCustomerReply(
+            ticket: $ticket,
+            customer: $request->user(),
+            body: $validated['body'],
+        );
+
+        return redirect()
+            ->route('tickets.show', $ticket)
+            ->with('status', 'Balasan berhasil dikirim.');
+    }
+
+    public function close(Request $request, Ticket $ticket): RedirectResponse
+    {
+        Gate::authorize('close', $ticket);
+
+        $ticket = $this->ticketService->closeByCustomer(
+            ticket: $ticket,
+            customer: $request->user(),
+        );
+
+        return redirect()
+            ->route('tickets.show', $ticket)
+            ->with('status', "Ticket {$ticket->ticket_code} telah ditutup (Closed). Kuota Active Ticket Anda kini telah dibebaskan.");
+    }
 }

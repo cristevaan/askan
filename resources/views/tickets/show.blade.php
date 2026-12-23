@@ -39,6 +39,29 @@
             </dl>
         </section>
 
+        @error('status')
+            <div role="alert" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                {{ $message }}
+            </div>
+        @enderror
+
+        @if ($ticket->status === \App\Enums\TicketStatus::Resolved)
+            <section class="rounded-2xl border border-emerald-300 bg-emerald-50 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div class="space-y-1">
+                    <h2 class="text-sm font-semibold text-emerald-900">Ticket telah ditandai Resolved oleh Admin</h2>
+                    <p class="text-sm text-emerald-800">
+                        Jika kendala Anda sudah selesai, silakan konfirmasi untuk menutup Ticket dan membebaskan kuota Active Ticket Anda. Jika masih ada kendala, kirim balasan di bawah untuk membuka kembali Ticket menjadi <strong>Open</strong>. Ticket akan otomatis berubah menjadi <strong>Closed</strong> setelah 7 hari tanpa balasan.
+                    </p>
+                </div>
+                <form method="POST" action="{{ route('tickets.close', $ticket) }}" onsubmit="return confirm('Apakah Anda yakin ingin menutup Ticket ini? Ticket yang sudah Closed bersifat permanen dan tidak dapat dibuka kembali.')" class="shrink-0">
+                    @csrf
+                    <button type="submit" class="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shadow-xs cursor-pointer">
+                        Konfirmasi Selesai (Close)
+                    </button>
+                </form>
+            </section>
+        @endif
+
         <section class="space-y-4" aria-label="Percakapan Ticket">
             <h2 class="text-base font-semibold text-slate-900">Riwayat Message</h2>
 
@@ -67,5 +90,76 @@
                 </article>
             @endforeach
         </section>
+
+        @if ($ticket->status->isActive())
+            <section class="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-4">
+                <h2 class="text-base font-semibold text-slate-900">Kirim Balasan</h2>
+
+                <form method="POST" action="{{ route('tickets.messages.store', $ticket) }}" class="space-y-4">
+                    @csrf
+
+                    <div>
+                        <label for="body" class="block text-sm font-medium text-slate-700">Balasan Message</label>
+                        <textarea
+                            id="body"
+                            name="body"
+                            rows="5"
+                            required
+                            maxlength="10000"
+                            placeholder="Tulis balasan Anda di sini..."
+                            class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        >{{ old('body') }}</textarea>
+                        @error('body')
+                            <p class="mt-1.5 text-sm text-rose-600">{{ $message }}</p>
+                        @enderror
+                        <p class="mt-1.5 text-xs text-slate-500">
+                            Message yang dikirim bersifat permanen dan tidak dapat diubah atau dihapus. Mendukung format Markdown dasar.
+                        </p>
+                    </div>
+
+                    <div class="flex items-center justify-end">
+                        <button type="submit" class="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 shadow-xs cursor-pointer">
+                            Kirim Balasan
+                        </button>
+                    </div>
+                </form>
+
+                @if ($ticket->status !== \App\Enums\TicketStatus::Resolved)
+                    <div class="border-t border-slate-200 pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <p class="text-xs text-slate-500">
+                            Masalah sudah terjawab atau ingin membatalkan pertanyaan? Tutup Ticket ini untuk langsung membebaskan kuota Active Ticket Anda.
+                        </p>
+                        <form method="POST" action="{{ route('tickets.close', $ticket) }}" onsubmit="return confirm('Apakah Anda yakin ingin menutup Ticket ini? Ticket yang sudah Closed bersifat permanen dan tidak dapat dibuka kembali.')" class="shrink-0">
+                            @csrf
+                            <button type="submit" class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">
+                                Konfirmasi Selesai (Close)
+                            </button>
+                        </form>
+                    </div>
+                @endif
+            </section>
+        @else
+            @php
+                $closedByLabel = match ($ticket->closed_by_type) {
+                    \App\Enums\ClosedByType::Customer => 'Ditutup oleh Customer',
+                    \App\Enums\ClosedByType::Admin => 'Ditutup oleh Admin',
+                    \App\Enums\ClosedByType::System => 'Ditutup otomatis oleh Sistem',
+                    default => 'Ditutup',
+                };
+            @endphp
+            <section class="rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-3">
+                <div class="space-y-1">
+                    <h2 class="text-sm font-semibold text-slate-900">Ticket ini sudah berstatus <strong>Closed</strong> (Read-Only)</h2>
+                    <p class="text-sm text-slate-600">
+                        {{ $closedByLabel }}@if ($ticket->closed_at) pada {{ $ticket->closed_at->format('d M Y, H:i \W\I\B') }}@endif. Ticket yang sudah <strong>Closed</strong> bersifat permanen dan tidak dapat dibalas atau dibuka kembali. Silakan buat Ticket baru jika Anda masih memerlukan bantuan.
+                    </p>
+                </div>
+                <div>
+                    <a href="{{ route('tickets.create') }}" class="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 shadow-xs">
+                        Buat Ticket Baru
+                    </a>
+                </div>
+            </section>
+        @endif
     </div>
 </x-layouts.app>

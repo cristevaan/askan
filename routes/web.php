@@ -51,6 +51,8 @@ Route::middleware(['auth', 'not-suspended'])->group(function () {
         Route::get('/tickets/create', [TicketController::class, 'create'])->name('tickets.create');
         Route::post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
         Route::get('/tickets/{ticket:ticket_code}', [TicketController::class, 'show'])->name('tickets.show');
+        Route::post('/tickets/{ticket:ticket_code}/messages', [TicketController::class, 'storeMessage'])->name('tickets.messages.store');
+        Route::post('/tickets/{ticket:ticket_code}/close', [TicketController::class, 'close'])->name('tickets.close');
     });
 
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {

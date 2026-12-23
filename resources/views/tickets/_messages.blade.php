@@ -24,7 +24,48 @@
                 {!! $entry['html'] !!}
             </div>
 
-            {{-- Lampiran file akan dirender di sini (#7) --}}
+            @if ($message->attachments->isNotEmpty())
+                <div class="border-t {{ $isAdminSender ? 'border-indigo-100' : 'border-slate-100' }} pt-3 space-y-2">
+                    <p class="text-xs font-medium text-slate-500">Lampiran ({{ $message->attachments->count() }})</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        @foreach ($message->attachments as $attachment)
+                            @php
+                                $attachmentUrl = route('attachments.show', $attachment);
+                            @endphp
+                            @if ($attachment->isImage())
+                                <a
+                                    href="{{ $attachmentUrl }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="group block overflow-hidden rounded-xl border border-slate-200 bg-white hover:border-indigo-300"
+                                >
+                                    <img
+                                        src="{{ $attachmentUrl }}"
+                                        alt="{{ $attachment->original_name }}"
+                                        loading="lazy"
+                                        class="h-40 w-full object-cover bg-slate-50"
+                                    >
+                                    <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                                        <span class="truncate font-medium text-slate-700 group-hover:text-indigo-700">{{ $attachment->original_name }}</span>
+                                        <span class="shrink-0 text-slate-500">{{ $attachment->formattedSize() }}</span>
+                                    </div>
+                                </a>
+                            @else
+                                <a
+                                    href="{{ $attachmentUrl }}"
+                                    class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm hover:border-indigo-300 hover:bg-indigo-50/40"
+                                >
+                                    <div class="min-w-0">
+                                        <p class="truncate text-xs font-medium text-slate-800">{{ $attachment->original_name }}</p>
+                                        <p class="text-xs text-slate-500">{{ $attachment->formattedSize() }}</p>
+                                    </div>
+                                    <span class="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-indigo-700">Unduh</span>
+                                </a>
+                            @endif
+                        @endforeach
+                    </div>
+                </div>
+            @endif
         </article>
     @endforeach
 </section>

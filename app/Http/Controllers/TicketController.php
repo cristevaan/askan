@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Ticket;
+use App\Services\AttachmentService;
 use App\Services\MarkdownRenderer;
 use App\Services\TicketService;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +17,7 @@ class TicketController extends Controller
     public function __construct(
         private readonly TicketService $ticketService,
         private readonly MarkdownRenderer $markdown,
+        private readonly AttachmentService $attachmentService,
     ) {}
 
     public function index(Request $request): View
@@ -64,24 +66,28 @@ class TicketController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'category_id' => ['required', 'integer'],
-            'subject' => ['required', 'string', 'max:255'],
-            'body' => ['required', 'string', 'max:10000'],
-        ], [
-            'category_id.required' => 'Kategori wajib dipilih.',
-            'category_id.integer' => 'Kategori tidak valid.',
-            'subject.required' => 'Subjek Ticket wajib diisi.',
-            'subject.max' => 'Subjek Ticket maksimal 255 karakter.',
-            'body.required' => 'Deskripsi awal wajib diisi.',
-            'body.max' => 'Deskripsi awal maksimal 10.000 karakter.',
-        ]);
+        $validated = $request->validate(
+            array_merge([
+                'category_id' => ['required', 'integer'],
+                'subject' => ['required', 'string', 'max:255'],
+                'body' => ['required', 'string', 'max:10000'],
+            ], $this->attachmentService->rules()),
+            array_merge([
+                'category_id.required' => 'Kategori wajib dipilih.',
+                'category_id.integer' => 'Kategori tidak valid.',
+                'subject.required' => 'Subjek Ticket wajib diisi.',
+                'subject.max' => 'Subjek Ticket maksimal 255 karakter.',
+                'body.required' => 'Deskripsi awal wajib diisi.',
+                'body.max' => 'Deskripsi awal maksimal 10.000 karakter.',
+            ], $this->attachmentService->messages()),
+        );
 
         $ticket = $this->ticketService->createTicket(
             customer: $request->user(),
             categoryId: (int) $validated['category_id'],
             subject: $validated['subject'],
             openingBody: $validated['body'],
+            attachments: $request->file('attachments', []),
         );
 
         return redirect()
@@ -95,7 +101,7 @@ class TicketController extends Controller
 
         $this->ticketService->markAsRead($ticket, $request->user());
 
-        $ticket->load(['category', 'messages.user']);
+        $ticket->load(['category', 'messages.user', 'messages.attachments']);
 
         $renderedMessages = $ticket->messages->map(fn ($message) => [
             'message' => $message,
@@ -112,17 +118,21 @@ class TicketController extends Controller
     {
         Gate::authorize('reply', $ticket);
 
-        $validated = $request->validate([
-            'body' => ['required', 'string', 'max:10000'],
-        ], [
-            'body.required' => 'Isi balasan Message wajib diisi.',
-            'body.max' => 'Isi balasan Message maksimal 10.000 karakter.',
-        ]);
+        $validated = $request->validate(
+            array_merge([
+                'body' => ['required', 'string', 'max:10000'],
+            ], $this->attachmentService->rules()),
+            array_merge([
+                'body.required' => 'Isi balasan Message wajib diisi.',
+                'body.max' => 'Isi balasan Message maksimal 10.000 karakter.',
+            ], $this->attachmentService->messages()),
+        );
 
         $this->ticketService->postCustomerReply(
             ticket: $ticket,
             customer: $request->user(),
             body: $validated['body'],
+            attachments: $request->file('attachments', []),
         );
 
         return redirect()

@@ -49,7 +49,7 @@
                     </p>
                 </div>
             @else
-                <form method="POST" action="{{ route('tickets.store') }}" class="space-y-5">
+                <form method="POST" action="{{ route('tickets.store') }}" enctype="multipart/form-data" class="space-y-5">
                     @csrf
 
                     @error('email')
@@ -115,6 +115,8 @@
                             <p class="mt-1.5 text-xs text-rose-600">{{ $message }}</p>
                         @enderror
                     </div>
+
+                    @include('tickets._attachment-input')
 
                     <div class="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2">
                         <a href="{{ route('tickets.index') }}" class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">

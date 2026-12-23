@@ -13,12 +13,17 @@ use App\Models\TicketMessage;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class TicketService
 {
+    public function __construct(
+        private readonly AttachmentService $attachmentService,
+    ) {}
+
     public function activeTicketCount(User $customer): int
     {
         return Ticket::query()
@@ -27,15 +32,27 @@ class TicketService
             ->count();
     }
 
-    public function createTicket(User $customer, int $categoryId, string $subject, string $openingBody): Ticket
-    {
+    /**
+     * @param  array<int, UploadedFile>  $attachments
+     */
+    public function createTicket(
+        User $customer,
+        int $categoryId,
+        string $subject,
+        string $openingBody,
+        array $attachments = [],
+    ): Ticket {
         if (! $customer->hasVerifiedEmail()) {
             throw ValidationException::withMessages([
                 'email' => 'Email Anda belum diverifikasi. Silakan verifikasi email terlebih dahulu sebelum membuat Ticket.',
             ]);
         }
 
-        return DB::transaction(function () use ($customer, $categoryId, $subject, $openingBody): Ticket {
+        if ($attachments !== []) {
+            $this->attachmentService->validateFiles($attachments);
+        }
+
+        return DB::transaction(function () use ($customer, $categoryId, $subject, $openingBody, $attachments): Ticket {
             // Serialize concurrent creation checks per Customer on PostgreSQL/MySQL (no-op on SQLite).
             $lockedCustomer = User::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
 
@@ -74,18 +91,29 @@ class TicketService
                 'ticket_code' => Ticket::formatCode($ticket->id),
             ])->save();
 
-            $ticket->messages()->create([
+            $openingMessage = $ticket->messages()->create([
                 'user_id' => $lockedCustomer->id,
                 'sender_role' => UserRole::Customer,
                 'body' => $openingBody,
             ]);
 
-            return $ticket->load(['category', 'messages']);
+            if ($attachments !== []) {
+                $this->attachmentService->storeForMessage($openingMessage, $attachments);
+            }
+
+            return $ticket->load(['category', 'messages.attachments']);
         });
     }
 
-    public function postCustomerReply(Ticket $ticket, User $customer, string $body): TicketMessage
-    {
+    /**
+     * @param  array<int, UploadedFile>  $attachments
+     */
+    public function postCustomerReply(
+        Ticket $ticket,
+        User $customer,
+        string $body,
+        array $attachments = [],
+    ): TicketMessage {
         Gate::forUser($customer)->authorize('reply', $ticket);
 
         $trimmedBody = trim($body);
@@ -95,7 +123,11 @@ class TicketService
             ]);
         }
 
-        return DB::transaction(function () use ($ticket, $customer, $trimmedBody): TicketMessage {
+        if ($attachments !== []) {
+            $this->attachmentService->validateFiles($attachments);
+        }
+
+        return DB::transaction(function () use ($ticket, $customer, $trimmedBody, $attachments): TicketMessage {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -124,6 +156,10 @@ class TicketService
                 'sender_role' => UserRole::Customer,
                 'body' => $trimmedBody,
             ]);
+
+            if ($attachments !== []) {
+                $this->attachmentService->storeForMessage($message, $attachments);
+            }
 
             $lockedTicket->forceFill($updates)->save();
 
@@ -170,11 +206,15 @@ class TicketService
             ]);
     }
 
+    /**
+     * @param  array<int, UploadedFile>  $attachments
+     */
     public function postAdminReply(
         Ticket $ticket,
         User $admin,
         string $body,
         ?TicketStatus $targetStatus = null,
+        array $attachments = [],
     ): TicketMessage {
         if (! $admin->isAdmin()) {
             throw new AuthorizationException('Hanya Admin yang dapat mengirim balasan ini.');
@@ -187,7 +227,11 @@ class TicketService
             ]);
         }
 
-        return DB::transaction(function () use ($ticket, $admin, $trimmedBody, $targetStatus): TicketMessage {
+        if ($attachments !== []) {
+            $this->attachmentService->validateFiles($attachments);
+        }
+
+        return DB::transaction(function () use ($ticket, $admin, $trimmedBody, $targetStatus, $attachments): TicketMessage {
             $lockedTicket = Ticket::query()->whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTicket->status === TicketStatus::Closed) {
@@ -217,6 +261,10 @@ class TicketService
                 'sender_role' => UserRole::Admin,
                 'body' => $trimmedBody,
             ]);
+
+            if ($attachments !== []) {
+                $this->attachmentService->storeForMessage($message, $attachments);
+            }
 
             $lockedTicket->forceFill($updates)->save();
 

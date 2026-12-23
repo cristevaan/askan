@@ -68,7 +68,7 @@
             <section class="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-4">
                 <h2 class="text-base font-semibold text-slate-900">Kirim Balasan</h2>
 
-                <form method="POST" action="{{ route('tickets.messages.store', $ticket) }}" class="space-y-4">
+                <form method="POST" action="{{ route('tickets.messages.store', $ticket) }}" enctype="multipart/form-data" class="space-y-4">
                     @csrf
 
                     <div>
@@ -89,6 +89,8 @@
                             Message yang dikirim bersifat permanen dan tidak dapat diubah atau dihapus. Mendukung format Markdown dasar.
                         </p>
                     </div>
+
+                    @include('tickets._attachment-input')
 
                     <div class="flex items-center justify-end">
                         <button type="submit" class="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 shadow-xs cursor-pointer">

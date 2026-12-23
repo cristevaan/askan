@@ -70,7 +70,7 @@
                     <section class="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-4">
                         <h2 class="text-base font-semibold text-slate-900">Kirim Balasan Admin</h2>
 
-                        <form method="POST" action="{{ route('admin.tickets.messages.store', $ticket) }}" class="space-y-4">
+                        <form method="POST" action="{{ route('admin.tickets.messages.store', $ticket) }}" enctype="multipart/form-data" class="space-y-4">
                             @csrf
 
                             <div>
@@ -91,6 +91,8 @@
                                     Message bersifat permanen (append-only) dan tidak dapat diubah atau dihapus. Mendukung format Markdown dasar.
                                 </p>
                             </div>
+
+                            @include('tickets._attachment-input')
 
                             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-t border-slate-200 pt-4">
                                 <div class="w-full sm:w-64">

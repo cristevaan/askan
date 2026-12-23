@@ -7,6 +7,7 @@ use App\Enums\TicketStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Ticket;
+use App\Services\AttachmentService;
 use App\Services\MarkdownRenderer;
 use App\Services\TicketService;
 use Illuminate\Http\RedirectResponse;
@@ -19,11 +20,12 @@ class TicketController extends Controller
     public function __construct(
         private readonly TicketService $ticketService,
         private readonly MarkdownRenderer $markdown,
+        private readonly AttachmentService $attachmentService,
     ) {}
 
     public function show(Ticket $ticket): View
     {
-        $ticket->load(['user', 'category', 'messages.user']);
+        $ticket->load(['user', 'category', 'messages.user', 'messages.attachments']);
 
         $renderedMessages = $ticket->messages->map(fn ($message) => [
             'message' => $message,
@@ -50,14 +52,17 @@ class TicketController extends Controller
 
     public function storeMessage(Request $request, Ticket $ticket): RedirectResponse
     {
-        $validated = $request->validate([
-            'body' => ['required', 'string', 'max:10000'],
-            'target_status' => ['nullable', Rule::enum(TicketStatus::class)],
-        ], [
-            'body.required' => 'Isi balasan Message wajib diisi.',
-            'body.max' => 'Isi balasan Message maksimal 10.000 karakter.',
-            'target_status.enum' => 'Status tujuan tidak valid.',
-        ]);
+        $validated = $request->validate(
+            array_merge([
+                'body' => ['required', 'string', 'max:10000'],
+                'target_status' => ['nullable', Rule::enum(TicketStatus::class)],
+            ], $this->attachmentService->rules()),
+            array_merge([
+                'body.required' => 'Isi balasan Message wajib diisi.',
+                'body.max' => 'Isi balasan Message maksimal 10.000 karakter.',
+                'target_status.enum' => 'Status tujuan tidak valid.',
+            ], $this->attachmentService->messages()),
+        );
 
         $targetStatus = isset($validated['target_status']) && $validated['target_status'] !== ''
             ? TicketStatus::from($validated['target_status'])
@@ -68,6 +73,7 @@ class TicketController extends Controller
             admin: $request->user(),
             body: $validated['body'],
             targetStatus: $targetStatus,
+            attachments: $request->file('attachments', []),
         );
 
         return redirect()

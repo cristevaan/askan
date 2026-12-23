@@ -52,7 +52,7 @@
         </section>
 
         <section class="rounded-2xl border border-slate-200 bg-white overflow-hidden" aria-label="Antrean Ticket Admin">
-            {{-- Tab navigasi antrean (Active / Closed; Spam akan ditambahkan di #8) --}}
+            {{-- Tab navigasi antrean (Active / Closed / Spam) --}}
             <div class="border-b border-slate-200 px-4 sm:px-6">
                 <nav class="-mb-px flex gap-6" aria-label="Tab antrean Ticket">
                     <a
@@ -67,12 +67,18 @@
                     >
                         Closed
                     </a>
+                    <a
+                        href="{{ route('admin.dashboard', ['tab' => 'spam']) }}"
+                        class="whitespace-nowrap border-b-2 py-3.5 text-sm font-medium {{ $tab === 'spam' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700' }}"
+                    >
+                        Spam
+                    </a>
                 </nav>
             </div>
 
             <form method="GET" action="{{ route('admin.dashboard') }}" class="border-b border-slate-200 bg-slate-50/70 p-4 sm:px-6">
-                @if ($tab === 'closed')
-                    <input type="hidden" name="tab" value="closed">
+                @if ($tab !== 'active')
+                    <input type="hidden" name="tab" value="{{ $tab }}">
                 @endif
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
@@ -146,7 +152,7 @@
                         </button>
                         @if ($filters['q'] !== '' || $filters['status'] !== '' || $filters['category_id'] !== null || $filters['internal_priority'] !== '')
                             <a
-                                href="{{ route('admin.dashboard', $tab === 'closed' ? ['tab' => 'closed'] : []) }}"
+                                href="{{ route('admin.dashboard', $tab !== 'active' ? ['tab' => $tab] : []) }}"
                                 class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                             >
                                 Reset
@@ -160,7 +166,13 @@
                 <div class="p-10 text-center space-y-2">
                     <h2 class="text-base font-semibold text-slate-900">Tidak ada Ticket ditemukan</h2>
                     <p class="text-sm text-slate-600">
-                        {{ $tab === 'closed' ? 'Belum ada Ticket berstatus Closed.' : 'Belum ada Active Ticket dalam antrean saat ini.' }}
+                        @if ($tab === 'spam')
+                            Belum ada Ticket yang diarsipkan sebagai spam.
+                        @elseif ($tab === 'closed')
+                            Belum ada Ticket berstatus Closed.
+                        @else
+                            Belum ada Active Ticket dalam antrean saat ini.
+                        @endif
                     </p>
                 </div>
             @else
@@ -174,8 +186,17 @@
                                 <th scope="col" class="px-6 py-3">Internal Priority</th>
                                 <th scope="col" class="px-6 py-3">Status</th>
                                 <th scope="col" class="px-6 py-3">
-                                    {{ $tab === 'closed' ? 'Ditutup (WIB)' : 'Message Terakhir (WIB)' }}
+                                    @if ($tab === 'spam')
+                                        Diarsipkan (WIB)
+                                    @elseif ($tab === 'closed')
+                                        Ditutup (WIB)
+                                    @else
+                                        Message Terakhir (WIB)
+                                    @endif
                                 </th>
+                                @if ($tab === 'spam')
+                                    <th scope="col" class="px-6 py-3 text-right">Aksi</th>
+                                @endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-200 bg-white">
@@ -213,10 +234,24 @@
                                     </td>
                                     <td class="px-6 py-4 text-slate-500 whitespace-nowrap">
                                         @php
-                                            $displayTime = $tab === 'closed' ? $ticket->closed_at : $ticket->last_message_at;
+                                            $displayTime = match ($tab) {
+                                                'spam' => $ticket->deleted_at,
+                                                'closed' => $ticket->closed_at,
+                                                default => $ticket->last_message_at,
+                                            };
                                         @endphp
                                         {{ $displayTime?->format('d M Y, H:i \W\I\B') ?? '—' }}
                                     </td>
+                                    @if ($tab === 'spam')
+                                        <td class="px-6 py-4 text-right whitespace-nowrap">
+                                            <form method="POST" action="{{ route('admin.tickets.restore', $ticket) }}">
+                                                @csrf
+                                                <button type="submit" class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
+                                                    Restore
+                                                </button>
+                                            </form>
+                                        </td>
+                                    @endif
                                 </tr>
                             @endforeach
                         </tbody>
@@ -225,7 +260,7 @@
 
                 <ul class="divide-y divide-slate-200 md:hidden">
                     @foreach ($tickets as $ticket)
-                        <li class="p-4">
+                        <li class="p-4 space-y-3">
                             <a href="{{ route('admin.tickets.show', $ticket) }}" class="block space-y-2">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="font-mono text-xs font-semibold text-indigo-700">{{ $ticket->ticket_code }}</span>
@@ -249,11 +284,23 @@
                                 <div class="flex items-center justify-between gap-2 text-xs text-slate-500">
                                     <span>{{ $ticket->category->name }}</span>
                                     @php
-                                        $displayTime = $tab === 'closed' ? $ticket->closed_at : $ticket->last_message_at;
+                                        $displayTime = match ($tab) {
+                                            'spam' => $ticket->deleted_at,
+                                            'closed' => $ticket->closed_at,
+                                            default => $ticket->last_message_at,
+                                        };
                                     @endphp
                                     <span>{{ $displayTime?->format('d M Y, H:i \W\I\B') ?? '—' }}</span>
                                 </div>
                             </a>
+                            @if ($tab === 'spam')
+                                <form method="POST" action="{{ route('admin.tickets.restore', $ticket) }}">
+                                    @csrf
+                                    <button type="submit" class="w-full inline-flex items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
+                                        Restore
+                                    </button>
+                                </form>
+                            @endif
                         </li>
                     @endforeach
                 </ul>

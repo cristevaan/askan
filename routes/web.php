@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\TicketController as AdminTicketController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
@@ -62,5 +64,16 @@ Route::middleware(['auth', 'not-suspended'])->group(function () {
         Route::get('/tickets/{ticket:ticket_code}', [AdminTicketController::class, 'show'])->name('tickets.show');
         Route::post('/tickets/{ticket:ticket_code}/messages', [AdminTicketController::class, 'storeMessage'])->name('tickets.messages.store');
         Route::patch('/tickets/{ticket:ticket_code}', [AdminTicketController::class, 'update'])->name('tickets.update');
+
+        Route::get('/categories', [AdminCategoryController::class, 'index'])->name('categories.index');
+        Route::post('/categories', [AdminCategoryController::class, 'store'])->name('categories.store');
+        Route::patch('/categories/{category}', [AdminCategoryController::class, 'update'])->name('categories.update');
+        Route::patch('/categories/{category}/toggle', [AdminCategoryController::class, 'toggle'])->name('categories.toggle');
+        Route::delete('/categories/{category}', [AdminCategoryController::class, 'destroy'])->name('categories.destroy');
+
+        Route::get('/customers', [AdminCustomerController::class, 'index'])->name('customers.index');
+        Route::get('/customers/{customer}', [AdminCustomerController::class, 'show'])->name('customers.show');
+        Route::post('/customers/{customer}/suspend', [AdminCustomerController::class, 'suspend'])->name('customers.suspend');
+        Route::post('/customers/{customer}/unsuspend', [AdminCustomerController::class, 'unsuspend'])->name('customers.unsuspend');
     });
 });
